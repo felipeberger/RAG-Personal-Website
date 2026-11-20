@@ -30,7 +30,16 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        var opts = Options.Parse(args);
+        Options opts;
+        try
+        {
+            opts = Options.Parse(args);
+        }
+        catch (FormatException ex)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
 
         if (DotEnv.LoadNearest() is { } envFile && opts.Verbose)
         {
@@ -366,8 +375,7 @@ internal sealed record Options(
 
         if (errors.Count > 0)
         {
-            foreach (var e in errors) Console.Error.WriteLine($"error: {e}");
-            Environment.Exit(1);
+            throw new FormatException(string.Join("\n", errors));
         }
 
         string? Get(string name)
