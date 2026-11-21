@@ -1,6 +1,6 @@
 import React from 'react';
 import { cv } from './cv';
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { Document, Page, Text, View, StyleSheet, Link } from '@react-pdf/renderer';
 
 const styles = StyleSheet.create({
   page: {
@@ -237,11 +237,17 @@ export function CvPdfDocument() {
             {cv.location}
           </Text>
           <Text style={styles.contact}>
-            <Text style={styles.contactLink}>{cv.links.github}</Text>
+            <Link style={styles.contactLink} href={cv.links.github}>
+              {cv.links.github}
+            </Link>
             <Text style={styles.contactLink}> · </Text>
-            <Text style={styles.contactLink}>{cv.links.linkedin}</Text>
+            <Link style={styles.contactLink} href={cv.links.linkedin}>
+              {cv.links.linkedin}
+            </Link>
             <Text style={styles.contactLink}> · </Text>
-            <Text style={styles.contactLink}>{cv.links.email}</Text>
+            <Link style={styles.contactLink} href={`mailto:${cv.links.email}`}>
+              {cv.links.email}
+            </Link>
           </Text>
         </View>
 
