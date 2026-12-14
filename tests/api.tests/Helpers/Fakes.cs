@@ -41,10 +41,18 @@ internal sealed class FakeEmbedder(float[] vector) : IEmbeddingGenerator<string,
 {
     public List<List<string>> Calls { get; } = [];
 
+    /// <summary>When set, every call throws it (after being recorded).</summary>
+    public Exception? Throws { get; init; }
+
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var inputs = values.ToList();
+        if (Throws is not null)
+        {
+            Calls.Add(inputs);
+            throw Throws;
+        }
         Calls.Add(inputs);
         var result = new GeneratedEmbeddings<Embedding<float>>();
         foreach (var _ in inputs) result.Add(new Embedding<float>(vector));
@@ -62,6 +70,9 @@ internal sealed class FakeChatClient(params string[] fragments) : IChatClient
     public ChatOptions? Options { get; private set; }
     public CancellationToken Token { get; private set; }
 
+    /// <summary>When set, thrown after every fragment has been streamed (a failure part-way through an answer).</summary>
+    public Exception? ThrowAtEnd { get; init; }
+
     public Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The API only streams.");
@@ -78,6 +89,8 @@ internal sealed class FakeChatClient(params string[] fragments) : IChatClient
             await Task.Yield();
             yield return new ChatResponseUpdate(ChatRole.Assistant, fragment);
         }
+
+        if (ThrowAtEnd is not null) throw ThrowAtEnd;
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
