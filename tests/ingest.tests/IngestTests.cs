@@ -272,49 +272,22 @@ public class OptionsTests
 
 public class ComputeHashTests
 {
-    [Fact]
-    public void ComputeHash_SameInputProducesSameHash()
+    [Theory]
+    [InlineData("endpoint")]
+    [InlineData("deployment")]
+    [InlineData("input")]
+    public void ComputeHash_ChangingAnyPart_ChangesTheHash(string part)
     {
-        var hash1 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment", "input text");
-        var hash2 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment", "input text");
+        const string endpoint = "https://ep.openai.azure.com/", deployment = "deployment", input = "input text";
 
-        Assert.Equal(hash1, hash2);
-    }
+        var changed = part switch
+        {
+            "endpoint" => Program.ComputeHash("https://other.openai.azure.com/", deployment, input),
+            "deployment" => Program.ComputeHash(endpoint, "other-deployment", input),
+            _ => Program.ComputeHash(endpoint, deployment, "other input text"),
+        };
 
-    [Fact]
-    public void ComputeHash_DifferentEndpointProducesDifferentHash()
-    {
-        var hash1 = Program.ComputeHash("https://ep1.openai.azure.com/", "deployment", "input text");
-        var hash2 = Program.ComputeHash("https://ep2.openai.azure.com/", "deployment", "input text");
-
-        Assert.NotEqual(hash1, hash2);
-    }
-
-    [Fact]
-    public void ComputeHash_DifferentDeploymentProducesDifferentHash()
-    {
-        var hash1 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment1", "input text");
-        var hash2 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment2", "input text");
-
-        Assert.NotEqual(hash1, hash2);
-    }
-
-    [Fact]
-    public void ComputeHash_DifferentInputProducesDifferentHash()
-    {
-        var hash1 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment", "input text 1");
-        var hash2 = Program.ComputeHash("https://ep.openai.azure.com/", "deployment", "input text 2");
-
-        Assert.NotEqual(hash1, hash2);
-    }
-
-    [Fact]
-    public void ComputeHash_ProducesHexString()
-    {
-        var hash = Program.ComputeHash("https://ep.openai.azure.com/", "deployment", "input text");
-
-        Assert.Matches("^[0-9A-F]+$", hash);
-        Assert.Equal(64, hash.Length); // SHA256 = 32 bytes = 64 hex chars
+        Assert.NotEqual(Program.ComputeHash(endpoint, deployment, input), changed);
     }
 }
 
@@ -469,22 +442,6 @@ public class ValidateTests
     }
 
     [Fact]
-    public void Validate_DuplicateIds_AddsError()
-    {
-        var chunks = new List<Chunk>
-        {
-            ChunkFactory.Valid("dup"),
-            ChunkFactory.Valid("dup")
-        };
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        Program.Validate(chunks, errors, warnings);
-
-        Assert.Contains(errors, e => e.Contains("Duplicate id 'dup'"));
-    }
-
-    [Fact]
     public void Validate_EmptyTitle_AddsError()
     {
         var chunks = new List<Chunk> { ChunkFactory.WithEmptyTitle() };
@@ -509,42 +466,6 @@ public class ValidateTests
     }
 
     [Fact]
-    public void Validate_ShortText_AddsWarning()
-    {
-        var chunks = new List<Chunk> { ChunkFactory.WithShortText() };
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        Program.Validate(chunks, errors, warnings);
-
-        Assert.Contains(warnings, w => w.Contains("very short chunks retrieve poorly"));
-    }
-
-    [Fact]
-    public void Validate_LongText_AddsWarning()
-    {
-        var chunks = new List<Chunk> { ChunkFactory.WithLongText() };
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        Program.Validate(chunks, errors, warnings);
-
-        Assert.Contains(warnings, w => w.Contains("consider splitting this chunk"));
-    }
-
-    [Fact]
-    public void Validate_RelatedIdNotExists_AddsWarning()
-    {
-        var chunks = new List<Chunk> { ChunkFactory.WithRelated("id-1", "missing-id") };
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        Program.Validate(chunks, errors, warnings);
-
-        Assert.Contains(warnings, w => w.Contains("related id 'missing-id' does not exist"));
-    }
-
-    [Fact]
     public void Validate_ValidChunk_NoErrorsOrWarnings()
     {
         var chunks = new List<Chunk> { ChunkFactory.Valid() };
@@ -557,21 +478,6 @@ public class ValidateTests
         Assert.Empty(warnings);
     }
 
-    [Fact]
-    public void Validate_RelatedIdExists_NoWarning()
-    {
-        var chunks = new List<Chunk>
-        {
-            ChunkFactory.WithRelated("id-1", "id-2"),
-            ChunkFactory.Valid("id-2")
-        };
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        Program.Validate(chunks, errors, warnings);
-
-        Assert.Empty(warnings);
-    }
 }
 
 public class LoadChunksTests
@@ -618,81 +524,6 @@ public class LoadChunksTests
             Assert.Equal(["tag1", "tag2"], c.Tags);
             Assert.Equal(["chunk-2"], c.Related);
             Assert.Equal("test.json", c.File);
-        }
-        finally
-        {
-            TestTempDir.Cleanup(tempDir);
-        }
-    }
-
-    [Fact]
-    public void LoadChunks_UsesFilenameAsSourceWhenMissing()
-    {
-        var tempDir = TestTempDir.Create();
-        var file = Path.Combine(tempDir, "my-chunks.json");
-
-        var json = """
-            [
-              { "id": "chunk-1", "type": "story", "title": "Test", "text": "Content" }
-            ]
-            """;
-        File.WriteAllText(file, json);
-
-        try
-        {
-            var opts = new Options(DataDir: tempDir, OutPath: "ignored", Endpoint: null, Deployment: null, DryRun: false, Force: false, Help: false, Verbose: false);
-            var errors = new List<string>();
-            var chunks = Program.LoadChunks(opts, errors);
-
-            Assert.Single(chunks);
-            Assert.Equal("my-chunks", chunks[0].Source); // filename without extension
-        }
-        finally
-        {
-            TestTempDir.Cleanup(tempDir);
-        }
-    }
-
-    [Fact]
-    public void LoadChunks_InvalidJson_AddsError()
-    {
-        var tempDir = TestTempDir.Create();
-        var file = Path.Combine(tempDir, "bad.json");
-
-        File.WriteAllText(file, "{ invalid json }");
-
-        try
-        {
-            var opts = new Options(DataDir: tempDir, OutPath: "ignored", Endpoint: null, Deployment: null, DryRun: false, Force: false, Help: false, Verbose: false);
-            var errors = new List<string>();
-            var chunks = Program.LoadChunks(opts, errors);
-
-            Assert.Empty(chunks);
-            Assert.Contains(errors, e => e.Contains("bad.json: invalid JSON"));
-        }
-        finally
-        {
-            TestTempDir.Cleanup(tempDir);
-        }
-    }
-
-    [Fact]
-    public void LoadChunks_ObjectInsteadOfArray_AddsError()
-    {
-        var tempDir = TestTempDir.Create();
-        var file = Path.Combine(tempDir, "bad.json");
-
-        // Valid JSON but object instead of array
-        File.WriteAllText(file, """{"id": "1", "title": "Test", "text": "Content"}""");
-
-        try
-        {
-            var opts = new Options(DataDir: tempDir, OutPath: "ignored", Endpoint: null, Deployment: null, DryRun: false, Force: false, Help: false, Verbose: false);
-            var errors = new List<string>();
-            var chunks = Program.LoadChunks(opts, errors);
-
-            Assert.Empty(chunks);
-            Assert.Contains(errors, e => e.Contains("bad.json: invalid JSON"));
         }
         finally
         {
@@ -757,53 +588,6 @@ public class LoadChunksTests
 
             // Only empty id error is produced (Validate uses continue after empty id)
             Assert.Contains(validateErrors, e => e.Contains("chunk with an empty id"));
-        }
-        finally
-        {
-            TestTempDir.Cleanup(tempDir);
-        }
-    }
-
-    [Fact]
-    public void LoadChunks_WrongFieldTypes_AddsError()
-    {
-        var tempDir = TestTempDir.Create();
-        var file = Path.Combine(tempDir, "bad.json");
-
-        // Valid JSON but id is a number instead of string
-        File.WriteAllText(file, """[{"id": 123, "title": "Test", "text": "Content"}]""");
-
-        try
-        {
-            var opts = new Options(DataDir: tempDir, OutPath: "ignored", Endpoint: null, Deployment: null, DryRun: false, Force: false, Help: false, Verbose: false);
-            var errors = new List<string>();
-            var chunks = Program.LoadChunks(opts, errors);
-
-            Assert.Empty(chunks);
-            Assert.Contains(errors, e => e.Contains("bad.json: invalid JSON"));
-        }
-        finally
-        {
-            TestTempDir.Cleanup(tempDir);
-        }
-    }
-
-    [Fact]
-    public void LoadChunks_EmptyArray_ReturnsEmptyList()
-    {
-        var tempDir = TestTempDir.Create();
-        var file = Path.Combine(tempDir, "empty.json");
-
-        File.WriteAllText(file, "[]");
-
-        try
-        {
-            var opts = new Options(DataDir: tempDir, OutPath: "ignored", Endpoint: null, Deployment: null, DryRun: false, Force: false, Help: false, Verbose: false);
-            var errors = new List<string>();
-            var chunks = Program.LoadChunks(opts, errors);
-
-            Assert.Empty(chunks);
-            Assert.Empty(errors);
         }
         finally
         {

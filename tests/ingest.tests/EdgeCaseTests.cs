@@ -38,8 +38,8 @@ public class ValidateEdgeCaseTests
     [Fact]
     public void WordCount_WarningMessagesNameTheCount()
     {
-        Assert.Contains("only 14 words", Run(WithWords(14)).Warnings.Single());
-        Assert.Contains("201 words; consider splitting", Run(WithWords(201)).Warnings.Single());
+        Assert.Contains("only 14 words; very short chunks retrieve poorly", Run(WithWords(14)).Warnings.Single());
+        Assert.Contains("201 words; consider splitting this chunk", Run(WithWords(201)).Warnings.Single());
     }
 
     [Fact]
@@ -253,13 +253,15 @@ public class LoadChunksEdgeCaseTests
         return false;
     }
 
-    [Fact]
-    public void JsonNullFile_IsTreatedAsEmpty()
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    public void EmptyOrNullContent_IsTreatedAsNoChunks(string json)
     {
         var dir = TestTempDir.Create();
         try
         {
-            File.WriteAllText(Path.Combine(dir, "n.json"), "null");
+            File.WriteAllText(Path.Combine(dir, "n.json"), json);
 
             var (chunks, errors) = Load(dir);
 
@@ -298,6 +300,9 @@ public class LoadChunksEdgeCaseTests
     [InlineData("""[{"id": "a", "title": "T", "text": "B", "tags": [1, 2]}]""")]
     [InlineData("""[{"id": "a", "title": "T", "text": "B", "related": {"x": 1}}]""")]
     [InlineData("""[["nested", "array"]]""")]
+    [InlineData("{ invalid json }")]                                         // not JSON at all
+    [InlineData("""{"id": "1", "title": "Test", "text": "Content"}""")]     // object instead of array
+    [InlineData("""[{"id": 123, "title": "Test", "text": "Content"}]""")]   // id is a number
     public void MalformedContent_IsAnErrorNotACrash(string json)
     {
         var dir = TestTempDir.Create();
@@ -533,42 +538,18 @@ public class LoadExistingEdgeCaseTests
     private const string Entry =
         """{"id":"a","type":"t","title":"T","text":"B","source":"s","tags":[],"related":[],"file":"f","hash":"H","vector":[1]}""";
 
-    [Fact]
-    public void NullEntryInChunks_WarnsAndReembedsEverything()
+    [Theory]
+    [InlineData("{" + Header + "\"chunks\":[" + Entry + ", null]}")]         // null entry in the list
+    [InlineData("{" + Header + "\"chunks\":[{\"title\":\"no id\",\"vector\":[1]}]}")] // entry without an id
+    [InlineData("")]                                                          // empty file
+    public void DamagedIndex_WarnsAndReembedsEverything(string content)
     {
-        var path = WriteTemp($$"""{ {{Header}} "chunks":[{{Entry}}, null] }""");
+        var path = WriteTemp(content);
         var log = new StringWriter();
         try
         {
-            var dict = Program.LoadExisting(path, log);
-
-            Assert.Empty(dict);
+            Assert.Empty(Program.LoadExisting(path, log));
             Assert.Contains("warning: could not read the existing index", log.ToString());
-        }
-        finally { File.Delete(path); }
-    }
-
-    [Fact]
-    public void EntryWithoutAnId_WarnsAndReembedsEverything()
-    {
-        var path = WriteTemp($$"""{ {{Header}} "chunks":[{"title":"no id","vector":[1]}] }""");
-        var log = new StringWriter();
-        try
-        {
-            Assert.Empty(Program.LoadExisting(path, log));
-            Assert.Contains("re-embedding everything", log.ToString());
-        }
-        finally { File.Delete(path); }
-    }
-
-    [Fact]
-    public void EmptyFile_WarnsAndReembedsEverything()
-    {
-        var path = WriteTemp("");
-        var log = new StringWriter();
-        try
-        {
-            Assert.Empty(Program.LoadExisting(path, log));
             Assert.Contains("re-embedding everything", log.ToString());
         }
         finally { File.Delete(path); }

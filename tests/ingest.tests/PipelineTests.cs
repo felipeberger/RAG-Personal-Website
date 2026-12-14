@@ -214,30 +214,19 @@ public class RunAsyncTests
         Assert.Equal(2, embedder.AllInputs.Count());
     }
 
-    [Fact]
-    public async Task Force_IgnoresCorruptExistingIndexWithoutWarning()
-    {
-        using var h = new Harness();
-        h.Write("a.json", new Spec("a"));
-        File.WriteAllText(h.OutPath, "{ not json");
-
-        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(force: true));
-
-        Assert.Equal(0, exit);
-        Assert.DoesNotContain("could not read the existing index", stdout);
-    }
-
-    [Fact]
-    public async Task CorruptExistingIndex_WarnsAndReembedsEverything()
+    [Theory]
+    [InlineData(false, true)]  // normal run: the damaged index is reported, then everything is embedded
+    [InlineData(true, false)]  // --force never reads the existing index, so there is nothing to warn about
+    public async Task CorruptExistingIndex_IsRecoveredFrom(bool force, bool expectWarning)
     {
         using var h = new Harness();
         h.Write("a.json", new Spec("a"), new Spec("b"));
         File.WriteAllText(h.OutPath, "{ not json");
 
-        var (exit, stdout, _) = await h.RunAsync();
+        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(force: force));
 
         Assert.Equal(0, exit);
-        Assert.Contains("warning: could not read the existing index", stdout);
+        Assert.Equal(expectWarning, stdout.Contains("warning: could not read the existing index"));
         Assert.Contains("0 unchanged (reused), 2 to embed.", stdout);
         Assert.Equal(2, h.ReadIndex().GetProperty("chunks").GetArrayLength());
     }

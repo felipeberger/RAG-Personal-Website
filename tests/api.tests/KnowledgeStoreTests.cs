@@ -166,6 +166,7 @@ public class KnowledgeStoreTests
     }
 
     [Theory]
+    [InlineData(0)] // an empty query
     [InlineData(1)]
     [InlineData(3)]
     public void Search_QueryOfTheWrongSize_ExplainsTheCause(int length)
@@ -176,14 +177,6 @@ public class KnowledgeStoreTests
 
         Assert.Contains($"{length} dimensions but the index has 2", ex.Message);
         Assert.Contains("same deployment", ex.Message);
-    }
-
-    [Fact]
-    public void Search_EmptyQuery_IsRejected()
-    {
-        using var index = new TempIndex(2, TempIndex.Fan(3));
-
-        Assert.Throws<InvalidOperationException>(() => index.Store.Search(ReadOnlyMemory<float>.Empty, 1));
     }
 
     [Fact]

@@ -25,7 +25,4 @@ internal static class ChunkFactory
     public static Chunk WithShortText(string id = "id-1") => Valid(id) with { Text = "Short text" };
     public static Chunk WithLongText(string id = "id-1") => Valid(id) with { Text = string.Join(" ", Enumerable.Repeat("word", 250)) };
     public static Chunk WithRelated(string id = "id-1", params string[] related) => Valid(id) with { Related = related };
-    public static Chunk WithType(string id = "id-1", string type = "project") => Valid(id) with { Type = type };
-    public static Chunk WithSource(string id = "id-1", string source = "custom-source") => Valid(id) with { Source = source };
-    public static Chunk WithFile(string id = "id-1", string file = "custom.json") => Valid(id) with { File = file };
 }

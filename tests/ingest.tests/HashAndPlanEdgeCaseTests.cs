@@ -430,12 +430,15 @@ public class DotEnvEdgeCaseTests
     [Theory]
     [InlineData("A.B=1", "A.B")]
     [InlineData("A:B=1", "A:B")]
-    [InlineData("A B=1", "A B")]
+    [InlineData("INVALID KEY=value", "INVALID KEY")] // embedded whitespace
+    [InlineData("A-B=value", "A-B")]                 // hyphen
+    [InlineData("KEY@=value", "KEY@")]
     [InlineData("$A=1", "$A")]
     public void InvalidKeys_Throw(string line, string expectedKeyInMessage)
     {
         var ex = Assert.Throws<FormatException>(() => DotEnv.Parse([line]).ToList());
 
+        Assert.Contains("Invalid key", ex.Message);
         Assert.Contains($"'{expectedKeyInMessage}'", ex.Message);
     }
 

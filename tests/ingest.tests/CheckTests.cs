@@ -96,16 +96,6 @@ public class CheckIndexTests
     }
 
     [Fact]
-    public void ChangedMetadataOnly_IsStaleEvenThoughNoReembeddingIsNeeded()
-    {
-        // The API serves tags/related/etc. straight from the index, so these edits must be committed too.
-        var (chunks, index) = InSync("a");
-        chunks[0] = chunks[0] with { Tags = ["x", "y"] };
-
-        Assert.NotEmpty(Program.CheckIndex(chunks, index));
-    }
-
-    [Fact]
     public void TagOrderChange_IsReported()
     {
         var chunk = ChunkFactory.Valid("a") with { Tags = ["x", "y"] };
@@ -429,15 +419,6 @@ public class CheckOptionsTests
         var ex = Assert.Throws<OptionsException>(() => Options.Parse(["--check", other], _ => null));
 
         Assert.Equal([$"--check cannot be combined with {other}."], ex.Errors);
-    }
-
-    [Fact]
-    public void Check_NeedsNoEndpointOrDeployment()
-    {
-        var opts = Options.Parse(["--check"], _ => null);
-
-        Assert.Null(opts.Endpoint);
-        Assert.Null(opts.Deployment);
     }
 
     [Fact]

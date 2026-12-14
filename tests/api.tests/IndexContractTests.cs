@@ -145,13 +145,4 @@ public class IndexContractTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void Store_RejectsQueryWithWrongDimensions()
-    {
-        var store = CommittedStore();
-
-        var ex = Assert.Throws<InvalidOperationException>(() => store.Search(new float[store.Dimensions + 1], 1));
-
-        Assert.Contains("same deployment", ex.Message);
-    }
 }

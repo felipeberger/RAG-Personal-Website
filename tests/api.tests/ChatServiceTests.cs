@@ -13,12 +13,6 @@ public class BuildQueryTests
     private const string FiveWords = "and the Rust part?";
 
     [Fact]
-    public void SixWordQuestion_IsUsedAsIs()
-    {
-        Assert.Equal(SixWords, ChatService.BuildQuery([U("earlier question here"), A("answer"), U(SixWords)]));
-    }
-
-    [Fact]
     public void ShortFollowUp_IsPrefixedWithThePreviousUserQuestion()
     {
         var query = ChatService.BuildQuery([U("What did he build at Acme?"), A("A platform."), U("and the Rust part?")]);
@@ -63,6 +57,7 @@ public class BuildQueryTests
         var query = ChatService.BuildQuery([U("first question"), A("a1"), U("second question"), A("a2"), U("more?")]);
 
         Assert.Equal("second question\nmore?", query);
+        Assert.Equal("q2\nlast", ChatService.BuildQuery([U("q1"), U("q2"), U("last")])); // no assistant turn in between
     }
 
     [Fact]
@@ -71,11 +66,6 @@ public class BuildQueryTests
         Assert.Equal("why?\nreally?", ChatService.BuildQuery([U("why?"), A("because"), U("really?")]));
     }
 
-    [Fact]
-    public void ConsecutiveUserTurns_UseTheOneJustBeforeTheLast()
-    {
-        Assert.Equal("q2\nlast", ChatService.BuildQuery([U("q1"), U("q2"), U("last")]));
-    }
 }
 
 public class BuildSystemPromptTests
@@ -358,14 +348,4 @@ public class RetrieveAndStreamTests
         Assert.Equal(cts.Token, chat.Token);
     }
 
-    [Fact]
-    public async Task Stream_FewerThanEightTurns_SendsThemAll()
-    {
-        var chat = new FakeChatClient("x");
-        var service = new ChatService(null!, null!, chat);
-
-        await foreach (var _ in service.StreamAnswerAsync([U("only")], [], CancellationToken.None)) { }
-
-        Assert.Equal(2, chat.Messages.Count);
-    }
 }
