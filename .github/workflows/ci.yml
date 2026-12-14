@@ -22,22 +22,30 @@ jobs:
       - name: Restore ingest tool
         run: dotnet restore tools/ingest/Ingest.csproj
 
-      - name: Restore tests
+      - name: Restore ingest tests
         run: dotnet restore tests/ingest.tests/ingest.tests.csproj
+
+      - name: Restore API tests
+        run: dotnet restore tests/api.tests/api.tests.csproj
 
       - name: Build ingest tool
         run: dotnet build tools/ingest/Ingest.csproj --no-restore --configuration Release
 
-      - name: Build tests
+      - name: Build ingest tests
         run: dotnet build tests/ingest.tests/ingest.tests.csproj --no-restore --configuration Release
 
-      - name: Test
-        run: dotnet test tests/ingest.tests/ingest.tests.csproj --no-restore --configuration Release --verbosity normal
+      - name: Build API and API tests
+        run: dotnet build tests/api.tests/api.tests.csproj --no-restore --configuration Release
 
-      - name: Validate data files (dry-run)
-        run: dotnet run --project tools/ingest/Ingest.csproj -- --dry-run
+      - name: Test ingest
+        run: dotnet test tests/ingest.tests/ingest.tests.csproj --no-build --configuration Release --verbosity normal
 
-  # Optional: Test that the tool can run without Azure credentials
+      # Loads the committed data/index.json through the API's real KnowledgeStore and pins the
+      # JSON shape that tools/ingest writes and the API reads.
+      - name: Test API and ingest/API contract
+        run: dotnet test tests/api.tests/api.tests.csproj --no-build --configuration Release --verbosity normal
+
+  # Needs no Azure credentials: validates the chunk files and checks the committed index.
   validate-ingest:
     runs-on: ubuntu-24.04
     steps:
@@ -52,5 +60,10 @@ jobs:
       - name: Restore ingest tool
         run: dotnet restore tools/ingest/Ingest.csproj
 
-      - name: Run ingest in dry-run mode
-        run: dotnet run --project tools/ingest/Ingest.csproj -- --dry-run
+      - name: Validate data files (dry-run)
+        run: dotnet run --no-restore --project tools/ingest/Ingest.csproj -- --dry-run
+
+      # Fails if data/index.json no longer matches the chunk files (edited, added or removed chunks,
+      # changed tags/related/org/period, or unusable vectors). Fix: run ingest and commit the index.
+      - name: Check data/index.json is up to date
+        run: dotnet run --no-restore --project tools/ingest/Ingest.csproj -- --check
