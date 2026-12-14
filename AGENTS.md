@@ -34,11 +34,14 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `EdgeCaseTests.cs`: `Validate` thresholds and whitespace/duplicate/related rules, `LoadChunks` (malformed content, BOM, ordering, ignored files, unreadable files) and `LoadExisting` (damaged indexes).
   - `HashAndPlanEdgeCaseTests.cs`: the pinned hash recipe, `EmbedInput`, `Plan`, `Build`, `EmbedAsync` batching, and `.env` parsing edge cases.
   - `DotEnvTests.cs`: the `.env` loader.
-  - Helpers: `Factories/ChunkFactory.cs`, `Helpers/FakeEmbedder.cs`, `Helpers/TestTempDir.cs`.
+  - `SdkIntegrationTests.cs`: runs `RunAsync` with the REAL Azure OpenAI SDK against `Helpers/FakeAzureServer.cs`, a local HTTP server that speaks the embeddings API (no Azure account or network). It checks the real request shape, response parsing, batching, every HTTP error status, an unreachable endpoint, retry wrapping, wrong embedding counts and non-JSON `200` bodies. If an SDK upgrade changes the exception types or the response parsing, these fail where the fake-embedder tests would not.
+  - Helpers: `Factories/ChunkFactory.cs`, `Helpers/FakeEmbedder.cs`, `Helpers/FakeAzureServer.cs`, `Helpers/TestTempDir.cs`.
   - `HashRecipe_IsPinned` fixes the exact SHA-256 values. If it fails, the hash recipe changed and every stored vector is invalid: see "Ask first".
 - `tests/api.tests/`: xUnit project that references the API.
   - `IndexContractTests.cs`: loads the committed `data/index.json` through the API's real `KnowledgeStore` (dimensions, vectors, `related` ids, search, deployment matching `api/appsettings.json`) and pins the API's `IndexFile` / `IndexedChunk` JSON keys.
   - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs`: unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
+  - `ApiHttpTests.cs`: the whole API over HTTP, in-process (`WebApplicationFactory<Program>` via `Helpers/ApiFactory.cs`; test-only package `Microsoft.AspNetCore.Mvc.Testing`). Only the two Azure clients are fakes. Covers `/health`, the exact Server-Sent Events format that `web/src/chat/streamChat.ts` parses (`sources`, `delta`, `done`, `error`), 400 and 502 mapping with no detail leaked, the rate limit (10 requests per minute), CORS, and the startup refusals (deployment mismatch, missing index). Each test builds its own factory, so rate-limit counters and settings never leak between tests. `Program.cs` also loads the nearest `.env`, but the factory's settings take priority, so the tests do not depend on it.
+  - If you change the SSE wire format, update `ApiHttpTests` and `web/src/chat/streamChat.ts` together.
   - The web app (`web/`) has no test runner yet.
 - `tests/shared/IndexContract.cs`: the JSON keys of `index.json` (`RootKeys`, `ChunkKeys`). Compiled into both test projects, so changing the shape on either side without the other, or without updating this file, fails a test.
 
@@ -74,7 +77,7 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 - **Removed chunks disappear** from the index on the next run.
 - **Atomic write.** Write to `index.json.tmp`, then move over the real file. A failed run leaves the existing index untouched and no `.tmp` behind; the index is only written once every embedding succeeded.
 - **Consistent vectors.** All vectors must have the same dimension, otherwise fail with exit code 1 and suggest `--force`.
-- **Exit codes:** `0` success, `1` validation, config or command-line error (including an inconsistent vector size), `2` Azure failure: authentication, a request error (HTTP status), an unreachable endpoint, or a response with the wrong number of embeddings. Any other exception is a bug and is not swallowed.
+- **Exit codes:** `0` success, `1` validation, config or command-line error (including an inconsistent vector size), `2` Azure failure: authentication, a request error (HTTP status), an unreachable endpoint, a response with the wrong number of embeddings, or a `200` response that is not valid embeddings JSON (for example a captive-portal page). Any other exception is a bug and is not swallowed.
 - **Azure errors:** `Azure.AI.OpenAI` 2.x throws `System.ClientModel.ClientResultException` (with an `AggregateException` wrapper after retries), not `Azure.RequestFailedException`. `DescribeAzureFailure` handles both; keep it in sync if the SDK changes.
 
 ## Conventions
