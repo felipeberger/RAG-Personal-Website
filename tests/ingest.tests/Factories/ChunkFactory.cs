@@ -4,7 +4,7 @@ namespace IngestTests.Factories;
 
 internal static class ChunkFactory
 {
-    // 17 words - passes the "at least 15 words" validation
+    // Exactly 15 words - the smallest text that passes the "at least 15 words" validation
     private const string ValidText = "Valid text with enough words to pass validation without triggering any warnings here now today";
 
     public static Chunk Valid(string id = "id-1") => new Chunk(

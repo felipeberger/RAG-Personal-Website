@@ -325,6 +325,10 @@ internal static class Program
                         {
                             errors.Add($"{name}: invalid JSON ({ex.Message})");
                         }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            errors.Add($"{name}: could not be read ({ex.Message})");
+                        }
                     }
 
         return chunks;
@@ -376,9 +380,14 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
         try
         {
             var index = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(path), JsonIn);
-            return index?.Chunks?.ToDictionary(c => c.Id) ?? new Dictionary<string, IndexedChunk>();
+            if (index?.Chunks is null) return new Dictionary<string, IndexedChunk>();
+
+            // A null entry means the file is damaged; treat it like any other unreadable index.
+            if (index.Chunks.Any(c => c is null)) throw new JsonException("the chunk list contains a null entry");
+
+            return index.Chunks.ToDictionary(c => c.Id);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             (log ?? Console.Out).WriteLine($"warning: could not read the existing index ({ex.Message}); re-embedding everything.");
             return new Dictionary<string, IndexedChunk>();
