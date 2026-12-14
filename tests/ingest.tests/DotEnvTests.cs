@@ -247,6 +247,142 @@ public class DotEnvTests
     }
 
     [Fact]
+    public void Parse_QuotedValueFollowedByComment_StripsQuotesAndComment()
+    {
+        var lines = new[]
+        {
+            "DOUBLE=\"abc\" # note",
+            "SINGLE='abc' # note",
+            "KEEP_HASH=\"a # b\" # note",
+            "TAB=\"abc\"\t# note",
+            "NO_COMMENT=\"abc\"   ",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("abc", result["DOUBLE"]);
+        Assert.Equal("abc", result["SINGLE"]);
+        Assert.Equal("a # b", result["KEEP_HASH"]);
+        Assert.Equal("abc", result["TAB"]);
+        Assert.Equal("abc", result["NO_COMMENT"]);
+    }
+
+    [Fact]
+    public void Parse_QuotedValueWithEmbeddedQuotes_StripsOuterQuotesOnly()
+    {
+        var lines = new[]
+        {
+            "INNER=\"say \"hi\"\"",
+            "OTHER_QUOTE=\"it's\"",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("say \"hi\"", result["INNER"]);
+        Assert.Equal("it's", result["OTHER_QUOTE"]);
+    }
+
+    [Fact]
+    public void Parse_QuotedValueWithoutSpaceBeforeHash_IsNotTreatedAsComment()
+    {
+        var result = DotEnv.Parse(["KEY=\"abc\"#x"]).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("\"abc\"#x", result["KEY"]);
+    }
+
+    [Fact]
+    public void Parse_UnterminatedQuote_KeepsValueLiterally()
+    {
+        var lines = new[]
+        {
+            "DOUBLE=\"abc",
+            "SINGLE='abc",
+            "LONE=\"",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("\"abc", result["DOUBLE"]);
+        Assert.Equal("'abc", result["SINGLE"]);
+        Assert.Equal("\"", result["LONE"]);
+    }
+
+    [Fact]
+    public void Parse_EmptyValues()
+    {
+        var lines = new[] { "BARE=", "EMPTY_QUOTED=\"\"", "EMPTY_SINGLE=''" };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("", result["BARE"]);
+        Assert.Equal("", result["EMPTY_QUOTED"]);
+        Assert.Equal("", result["EMPTY_SINGLE"]);
+    }
+
+    [Fact]
+    public void LoadNearest_BadLineLater_AppliesNothing()
+    {
+        var root = TestTempDir.Create();
+        var first = $"INGEST_TEST_{Guid.NewGuid():N}";
+        var second = $"INGEST_TEST_{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(Path.Combine(root, ".env"), $"{first}=one\n{second}=two\nBAD-KEY=x\n");
+
+            Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Null(Environment.GetEnvironmentVariable(first));
+            Assert.Null(Environment.GetEnvironmentVariable(second));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(first, null);
+            Environment.SetEnvironmentVariable(second, null);
+            TestTempDir.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void LoadNearest_DuplicateKeyLater_AppliesNothing()
+    {
+        var root = TestTempDir.Create();
+        var first = $"INGEST_TEST_{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(Path.Combine(root, ".env"), $"{first}=one\n{first}=two\n");
+
+            Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Null(Environment.GetEnvironmentVariable(first));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(first, null);
+            TestTempDir.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void LoadNearest_BadFile_ErrorMentionsFilePath()
+    {
+        var root = TestTempDir.Create();
+        try
+        {
+            var path = Path.Combine(root, ".env");
+            File.WriteAllText(path, "BAD-KEY=x\n");
+
+            var ex = Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Contains(path, ex.Message);
+            Assert.Contains("Invalid key", ex.Message);
+        }
+        finally
+        {
+            TestTempDir.Cleanup(root);
+        }
+    }
+
+    [Fact]
     public void LoadNearest_FindsEnvInParentDirectory()
     {
         var root = TestTempDir.Create();

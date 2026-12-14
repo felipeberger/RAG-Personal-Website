@@ -30,7 +30,17 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        var envFile = DotEnv.LoadNearest();
+        string? envFile;
+        try
+        {
+            envFile = DotEnv.LoadNearest();
+        }
+        catch (FormatException ex)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+
         var opts = Options.Parse(args);
         
         if (envFile is not null && opts.Verbose)
