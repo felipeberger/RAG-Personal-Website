@@ -320,6 +320,19 @@ public class EmbedAsyncTests
     }
 
     [Fact]
+    public async Task UnparseableResponse_BecomesAnEmbeddingResponseException_KeepingTheCause()
+    {
+        var cause = new System.Text.Json.JsonException("'<' is an invalid start of a value");
+        var embedder = new FakeEmbedder(throws: cause);
+
+        var ex = await Assert.ThrowsAsync<EmbeddingResponseException>(() =>
+            Program.EmbedAsync(embedder, Pending(1), new Dictionary<string, IndexedChunk>()));
+
+        Assert.Contains("could not be parsed", ex.Message);
+        Assert.Same(cause, ex.InnerException);
+    }
+
+    [Fact]
     public async Task ExceptionFromTheEmbedder_Propagates()
     {
         var embedder = new FakeEmbedder(throws: new InvalidOperationException("boom"));

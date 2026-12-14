@@ -227,7 +227,17 @@ internal static class Program
             var batch = pending.Skip(i).Take(BatchSize).ToList();
             var inputs = batch.Select(b => b.Input).ToList();
 
-            var embeddings = await embedder.GenerateAsync(inputs);
+            GeneratedEmbeddings<Embedding<float>> embeddings;
+            try
+            {
+                embeddings = await embedder.GenerateAsync(inputs);
+            }
+            catch (JsonException ex)
+            {
+                // A 200 answer that is not the embeddings API (a captive portal, a proxy error page, an empty body).
+                throw new EmbeddingResponseException($"the response could not be parsed ({ex.Message})", ex);
+            }
+
             if (embeddings.Count != batch.Count)
                 throw new EmbeddingResponseException(
                     $"Expected {batch.Count} embeddings but received {embeddings.Count}.");
@@ -593,7 +603,7 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
 internal sealed record PendingChunk(Chunk Chunk, string Input, string Hash);
 
 // The embedding service answered, but not with one embedding per input.
-internal sealed class EmbeddingResponseException(string message) : Exception(message);
+internal sealed class EmbeddingResponseException(string message, Exception? inner = null) : Exception(message, inner);
 
 // Shape of the source JSON files (all fields optional so validation can report problems clearly).
 internal sealed record RawChunk(

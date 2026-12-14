@@ -63,6 +63,16 @@ internal sealed class Harness : IDisposable
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
+    /// <summary>Runs the pipeline with a caller-supplied embedder factory (for example a real SDK client).</summary>
+    public async Task<(int Exit, string Out, string Err)> RunWithClientAsync(
+        Func<Uri, string, IEmbeddingGenerator<string, Embedding<float>>> createEmbedder, Options? opts = null)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = await Program.RunAsync(opts ?? Opts(), (e, d) => { FactoryCalls++; return createEmbedder(e, d); }, stdout, stderr);
+        return (exit, stdout.ToString(), stderr.ToString());
+    }
+
     public JsonElement ReadIndex() => JsonDocument.Parse(File.ReadAllText(OutPath)).RootElement;
 
     public JsonElement IndexChunk(string id) =>
