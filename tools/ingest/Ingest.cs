@@ -43,20 +43,42 @@ internal static class Program
         }
 
         var opts = Options.Parse(args);
-        
+
         if (envFile is not null && opts.Verbose)
         {
             Console.WriteLine($"Loaded environment from {envFile}");
         }
+
+        return await RunAsync(opts, CreateAzureEmbedder, Console.Out, Console.Error);
+    }
+
+    /// <summary>Creates the real embedding generator (DefaultAzureCredential; never an API key).</summary>
+    private static IEmbeddingGenerator<string, Embedding<float>> CreateAzureEmbedder(Uri endpoint, string deployment)
+    {
+        var client = new AzureOpenAIClient(endpoint, new DefaultAzureCredential());
+        return client.GetEmbeddingClient(deployment).AsIEmbeddingGenerator();
+    }
+
+    /// <summary>
+    /// The whole pipeline: validate, plan, embed, check, write. Returns the process exit code
+    /// (0 success, 1 validation or config error, 2 Azure failure). The embedder factory and the
+    /// output writers are injected so tests can run it without Azure or global Console state.
+    /// </summary>
+    internal static async Task<int> RunAsync(
+        Options opts,
+        Func<Uri, string, IEmbeddingGenerator<string, Embedding<float>>> createEmbedder,
+        TextWriter stdout,
+        TextWriter stderr)
+    {
         if (opts.Help)
         {
-            Console.WriteLine(Options.HelpText);
+            stdout.WriteLine(Options.HelpText);
             return 0;
         }
 
         if (!Directory.Exists(opts.DataDir))
         {
-            Console.Error.WriteLine($"Data directory not found: {opts.DataDir}");
+            stderr.WriteLine($"Data directory not found: {opts.DataDir}");
             return 1;
         }
 
@@ -66,25 +88,25 @@ internal static class Program
         var chunks = LoadChunks(opts, errors);
         Validate(chunks, errors, warnings);
 
-        foreach (var w in warnings) Console.WriteLine($"warning: {w}");
+        foreach (var w in warnings) stdout.WriteLine($"warning: {w}");
         if (errors.Count > 0)
         {
-            foreach (var e in errors) Console.Error.WriteLine($"error: {e}");
+            foreach (var e in errors) stderr.WriteLine($"error: {e}");
             return 1;
         }
         if (chunks.Count == 0)
         {
-            Console.Error.WriteLine("No chunks found.");
+            stderr.WriteLine("No chunks found.");
             return 1;
         }
 
-        Console.WriteLine($"Loaded {chunks.Count} chunks from {chunks.Select(c => c.File).Distinct().Count()} files:");
+        stdout.WriteLine($"Loaded {chunks.Count} chunks from {chunks.Select(c => c.File).Distinct().Count()} files:");
         foreach (var g in chunks.GroupBy(c => c.Source))
-            Console.WriteLine($"  {g.Key}: {g.Count()}");
+            stdout.WriteLine($"  {g.Key}: {g.Count()}");
 
         if (opts.DryRun)
         {
-            Console.WriteLine("Dry run: validation passed, nothing embedded.");
+            stdout.WriteLine("Dry run: validation passed, nothing embedded.");
             return 0;
         }
 
@@ -92,7 +114,7 @@ internal static class Program
         if (!Uri.TryCreate(opts.Endpoint, UriKind.Absolute, out var endpoint) ||
             string.IsNullOrWhiteSpace(opts.Deployment))
         {
-            Console.Error.WriteLine(
+            stderr.WriteLine(
                 "Set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_EMBEDDING_DEPLOYMENT " +
                 "(or pass --endpoint and --deployment).");
             return 1;
@@ -100,84 +122,148 @@ internal static class Program
         var deployment = opts.Deployment!;
 
         // 3. Work out what actually needs embedding.
-        var existing = opts.Force ? new Dictionary<string, IndexedChunk>() : LoadExisting(opts.OutPath);
-        var indexed = new Dictionary<string, IndexedChunk>();
-        var pending = new List<(Chunk Chunk, string Input, string Hash)>();
+        var existing = opts.Force ? new Dictionary<string, IndexedChunk>() : LoadExisting(opts.OutPath, stdout);
+        var (indexed, pending) = Plan(chunks, existing, opts.Endpoint!, deployment);
 
-        foreach (var c in chunks)
-        {
-            var input = EmbedInput(c);
-            var hash = ComputeHash(opts.Endpoint!, deployment, input);
-
-            if (existing.TryGetValue(c.Id, out var old) && old.Hash == hash && old.Vector is { Length: > 0 })
-                indexed[c.Id] = Build(c, hash, old.Vector); // reuse vector, refresh metadata
-            else
-                pending.Add((c, input, hash));
-        }
-
-        Console.WriteLine($"{indexed.Count} unchanged (reused), {pending.Count} to embed.");
+        stdout.WriteLine($"{indexed.Count} unchanged (reused), {pending.Count} to embed.");
 
         // 4. Embed in batches.
         try
         {
             if (pending.Count > 0)
             {
-                var client = new AzureOpenAIClient(endpoint, new DefaultAzureCredential());
-                IEmbeddingGenerator<string, Embedding<float>> embedder =
-                    client.GetEmbeddingClient(deployment).AsIEmbeddingGenerator();
-
-                for (var i = 0; i < pending.Count; i += BatchSize)
-                {
-                    var batch = pending.Skip(i).Take(BatchSize).ToList();
-                    var inputs = batch.Select(b => b.Input).ToList();
-
-                    var embeddings = await embedder.GenerateAsync(inputs);
-                    if (embeddings.Count != batch.Count)
-                        throw new InvalidOperationException(
-                            $"Expected {batch.Count} embeddings but received {embeddings.Count}.");
-
-                    for (var j = 0; j < batch.Count; j++)
-                    {
-                        var (chunk, _, hash) = batch[j];
-                        indexed[chunk.Id] = Build(chunk, hash, embeddings[j].Vector.ToArray());
-                    }
-
-                    Console.WriteLine($"  embedded {Math.Min(i + BatchSize, pending.Count)}/{pending.Count}");
-                }
+                var embedder = createEmbedder(endpoint, deployment);
+                await EmbedAsync(embedder, pending, indexed,
+                    (done, total) => stdout.WriteLine($"  embedded {done}/{total}"));
             }
         }
         catch (Exception ex) when (DescribeAzureFailure(ex) is { } lines)
         {
-            foreach (var line in lines) Console.Error.WriteLine(line);
+            foreach (var line in lines) stderr.WriteLine(line);
+            return 2;
+        }
+        catch (EmbeddingResponseException ex)
+        {
+            stderr.WriteLine($"Azure OpenAI returned an unexpected response: {ex.Message}");
             return 2;
         }
 
         // 5. Assemble in source order and sanity-check dimensions.
         var final = chunks.Select(c => indexed[c.Id]).ToList();
-        var dimensions = final.Select(c => c.Vector.Length).Distinct().ToList();
-        if (dimensions.Count != 1)
+        var (dimensions, dimensionError) = CheckDimensions(final);
+        if (dimensionError is not null)
         {
-            Console.Error.WriteLine(
-                $"Vectors have inconsistent sizes ({string.Join(", ", dimensions)}). " +
-                "Re-run with --force to re-embed everything.");
+            stderr.WriteLine(dimensionError);
             return 1;
         }
 
         var removed = existing.Keys.Except(chunks.Select(c => c.Id)).Count();
 
         // 6. Write atomically.
-        var index = new IndexFile(deployment, dimensions[0], DateTime.UtcNow, final);
-        var fullOut = Path.GetFullPath(opts.OutPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullOut)!);
-        var tmp = fullOut + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(index, JsonOut));
-        File.Move(tmp, fullOut, overwrite: true);
+        var index = new IndexFile(deployment, dimensions, DateTime.UtcNow, final);
+        var fullOut = WriteIndex(index, opts.OutPath);
 
         var sizeKb = new FileInfo(fullOut).Length / 1024.0;
-        Console.WriteLine(
-            $"Wrote {final.Count} chunks ({dimensions[0]} dimensions, {sizeKb:F0} KB) to {fullOut}");
-        if (removed > 0) Console.WriteLine($"Removed {removed} chunk(s) no longer present in the source files.");
+        stdout.WriteLine(
+            $"Wrote {final.Count} chunks ({dimensions} dimensions, {sizeKb:F0} KB) to {fullOut}");
+        if (removed > 0) stdout.WriteLine($"Removed {removed} chunk(s) no longer present in the source files.");
         return 0;
+    }
+
+    // ---------- Pipeline steps ----------
+
+    /// <summary>
+    /// Splits chunks into those whose stored vector can be reused (same hash, non-empty vector;
+    /// metadata is refreshed from the source) and those that must be embedded.
+    /// Internal for white-box testing — pure logic.
+    /// </summary>
+    internal static (Dictionary<string, IndexedChunk> Reused, List<PendingChunk> Pending) Plan(
+        IReadOnlyList<Chunk> chunks,
+        IReadOnlyDictionary<string, IndexedChunk> existing,
+        string endpoint,
+        string deployment)
+    {
+        var reused = new Dictionary<string, IndexedChunk>();
+        var pending = new List<PendingChunk>();
+
+        foreach (var c in chunks)
+        {
+            var input = EmbedInput(c);
+            var hash = ComputeHash(endpoint, deployment, input);
+
+            if (existing.TryGetValue(c.Id, out var old) && old.Hash == hash && old.Vector is { Length: > 0 })
+                reused[c.Id] = Build(c, hash, old.Vector); // reuse vector, refresh metadata
+            else
+                pending.Add(new PendingChunk(c, input, hash));
+        }
+
+        return (reused, pending);
+    }
+
+    /// <summary>
+    /// Embeds the pending chunks in batches of <see cref="BatchSize"/> and adds them to
+    /// <paramref name="indexed"/>. Throws <see cref="EmbeddingResponseException"/> if the service
+    /// returns a different number of embeddings than inputs. Internal for white-box testing.
+    /// </summary>
+    internal static async Task EmbedAsync(
+        IEmbeddingGenerator<string, Embedding<float>> embedder,
+        IReadOnlyList<PendingChunk> pending,
+        Dictionary<string, IndexedChunk> indexed,
+        Action<int, int>? progress = null)
+    {
+        for (var i = 0; i < pending.Count; i += BatchSize)
+        {
+            var batch = pending.Skip(i).Take(BatchSize).ToList();
+            var inputs = batch.Select(b => b.Input).ToList();
+
+            var embeddings = await embedder.GenerateAsync(inputs);
+            if (embeddings.Count != batch.Count)
+                throw new EmbeddingResponseException(
+                    $"Expected {batch.Count} embeddings but received {embeddings.Count}.");
+
+            for (var j = 0; j < batch.Count; j++)
+            {
+                var (chunk, _, hash) = batch[j];
+                indexed[chunk.Id] = Build(chunk, hash, embeddings[j].Vector.ToArray());
+            }
+
+            progress?.Invoke(Math.Min(i + BatchSize, pending.Count), pending.Count);
+        }
+    }
+
+    /// <summary>
+    /// All vectors must have the same dimension. Returns the dimension, or an error message
+    /// suggesting --force when they differ. Internal for white-box testing.
+    /// </summary>
+    internal static (int Dimensions, string? Error) CheckDimensions(IReadOnlyList<IndexedChunk> chunks)
+    {
+        var dimensions = chunks.Select(c => c.Vector.Length).Distinct().ToList();
+        if (dimensions.Count == 1) return (dimensions[0], null);
+
+        return (0,
+            $"Vectors have inconsistent sizes ({string.Join(", ", dimensions)}). " +
+            "Re-run with --force to re-embed everything.");
+    }
+
+    /// <summary>
+    /// Writes the index to <c>&lt;out&gt;.tmp</c> and moves it over the real file, so a failed run
+    /// never leaves a truncated index.json. Returns the full output path. Internal for white-box testing.
+    /// </summary>
+    internal static string WriteIndex(IndexFile index, string outPath)
+    {
+        var fullOut = Path.GetFullPath(outPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullOut)!);
+        var tmp = fullOut + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(index, JsonOut));
+            File.Move(tmp, fullOut, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp); // only present if the write or move failed
+        }
+        return fullOut;
     }
 
     // ---------- Loading and validation ----------
@@ -272,7 +358,7 @@ internal static void Validate(List<Chunk> chunks, List<string> errors, List<stri
 /// Loads existing index.json for incremental re-embed comparison.
 /// Internal for white-box testing — pure logic with no side effects.
 /// </summary>
-internal static Dictionary<string, IndexedChunk> LoadExisting(string path)
+internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextWriter? log = null)
     {
         if (!File.Exists(path)) return new Dictionary<string, IndexedChunk>();
 
@@ -283,7 +369,7 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path)
         }
         catch (Exception ex) when (ex is JsonException or IOException or ArgumentException)
         {
-            Console.WriteLine($"warning: could not read the existing index ({ex.Message}); re-embedding everything.");
+            (log ?? Console.Out).WriteLine($"warning: could not read the existing index ({ex.Message}); re-embedding everything.");
             return new Dictionary<string, IndexedChunk>();
         }
     }
@@ -367,6 +453,12 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path)
 }
 
 // ---------- Models ----------
+
+// A chunk that has to be embedded, with the exact text sent to the model and its content hash.
+internal sealed record PendingChunk(Chunk Chunk, string Input, string Hash);
+
+// The embedding service answered, but not with one embedding per input.
+internal sealed class EmbeddingResponseException(string message) : Exception(message);
 
 // Shape of the source JSON files (all fields optional so validation can report problems clearly).
 internal sealed record RawChunk(
