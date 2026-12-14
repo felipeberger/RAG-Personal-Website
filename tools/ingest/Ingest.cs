@@ -42,7 +42,16 @@ internal static class Program
             return 1;
         }
 
-        var opts = Options.Parse(args);
+        Options opts;
+        try
+        {
+            opts = Options.Parse(args);
+        }
+        catch (OptionsException ex)
+        {
+            foreach (var e in ex.Errors) Console.Error.WriteLine($"error: {e}");
+            return 1;
+        }
 
         if (envFile is not null && opts.Verbose)
         {
@@ -478,69 +487,87 @@ internal sealed record IndexedChunk(
 internal sealed record IndexFile(
     string EmbeddingDeployment, int Dimensions, DateTime CreatedUtc, List<IndexedChunk> Chunks);
 
+// Bad command line: carries every problem found so they can all be reported at once.
+internal sealed class OptionsException(IReadOnlyList<string> errors) : Exception(string.Join(Environment.NewLine, errors))
+{
+    public IReadOnlyList<string> Errors { get; } = errors;
+}
+
 internal sealed record Options(
     string DataDir, string OutPath, string? Endpoint, string? Deployment,
     bool DryRun, bool Force, bool Help, bool Verbose)
 {
-    public static Options Parse(string[] args)
+    private static readonly HashSet<string> ValueFlags = new(StringComparer.Ordinal)
     {
-        // Validate args first: check for malformed flags and duplicates
-        var knownFlags = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "--data", "--out", "--endpoint", "--deployment", "--dry-run", "--force", "--help", "-h", "--verbose", "-v"
-        };
+        "--data", "--out", "--endpoint", "--deployment"
+    };
 
-        var seenFlags = new HashSet<string>(StringComparer.Ordinal);
+    private static readonly HashSet<string> SwitchFlags = new(StringComparer.Ordinal)
+    {
+        "--dry-run", "--force", "--help", "-h", "--verbose", "-v"
+    };
+
+    /// <summary>
+    /// Parses the command line. Throws <see cref="OptionsException"/> listing every problem found
+    /// (malformed, duplicate or unknown flags, missing flag values, stray arguments).
+    /// <paramref name="getEnv"/> looks up environment variables (default: the real environment);
+    /// it is a parameter so tests need not touch process-wide state.
+    /// </summary>
+    public static Options Parse(string[] args, Func<string, string?>? getEnv = null)
+    {
+        getEnv ??= Environment.GetEnvironmentVariable;
+
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var switches = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var errors = new List<string>();
 
-        for (int i = 0; i < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
-            if (!arg.StartsWith("-", StringComparison.Ordinal)) continue;
 
-            // Check for malformed flag: whitespace or invalid characters
+            if (!arg.StartsWith('-'))
+            {
+                errors.Add($"Unexpected argument: '{arg}'. Use --help for usage.");
+                continue;
+            }
+
             if (!IsValidFlag(arg))
-            {
                 errors.Add($"Malformed flag: '{arg}'. Flags must start with - or -- and contain only alphanumeric, hyphen, or underscore.");
-            }
 
-            // Check for duplicates
-            if (!seenFlags.Add(arg))
-            {
+            if (!seen.Add(arg))
                 errors.Add($"Duplicate flag: '{arg}'. Each flag can only be specified once.");
-            }
 
-            // Check for unknown flags
-            if (!knownFlags.Contains(arg))
+            if (ValueFlags.Contains(arg))
+            {
+                // The value belongs to this flag. Never swallow another flag as a value.
+                if (i + 1 >= args.Length || args[i + 1].StartsWith('-'))
+                    errors.Add($"Flag '{arg}' requires a value.");
+                else
+                    values.TryAdd(arg, args[++i]);
+            }
+            else if (SwitchFlags.Contains(arg))
+            {
+                switches.Add(arg);
+            }
+            else
             {
                 errors.Add($"Unknown flag: '{arg}'. Use --help for usage.");
             }
         }
 
-        if (errors.Count > 0)
-        {
-            foreach (var e in errors) Console.Error.WriteLine($"error: {e}");
-            Environment.Exit(1);
-        }
+        if (errors.Count > 0) throw new OptionsException(errors);
 
-        string? Get(string name)
-        {
-            var i = Array.IndexOf(args, name);
-            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-        }
-
-        bool Has(string name) => Array.IndexOf(args, name) >= 0;
-
-        var dataDir = Get("--data") ?? "data";
+        var dataDir = values.GetValueOrDefault("--data") ?? "data";
         return new Options(
             DataDir: dataDir,
-            OutPath: Get("--out") ?? Path.Combine(dataDir, "index.json"),
-            Endpoint: Get("--endpoint") ?? Environment.GetEnvironmentVariable("AZURE_OPENAI_ENDPOINT"),
-            Deployment: Get("--deployment") ?? Environment.GetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT"),
-            DryRun: Has("--dry-run"),
-            Force: Has("--force"),
-            Help: Has("--help") || Has("-h"),
-            Verbose: Has("--verbose") || Has("-v"));
+            OutPath: values.GetValueOrDefault("--out") ?? Path.Combine(dataDir, "index.json"),
+            Endpoint: values.GetValueOrDefault("--endpoint") ?? getEnv("AZURE_OPENAI_ENDPOINT"),
+            Deployment: values.GetValueOrDefault("--deployment") ?? getEnv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT"),
+            DryRun: switches.Contains("--dry-run"),
+            Force: switches.Contains("--force"),
+            Help: switches.Contains("--help") || switches.Contains("-h"),
+            Verbose: switches.Contains("--verbose") || switches.Contains("-v"));
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ public class OptionsTests
     [Fact]
     public void Parse_Defaults_WhenNoArgs()
     {
-        var opts = Options.Parse([]);
+        var opts = Options.Parse([], _ => null); // no environment variables set
 
         Assert.Equal("data", opts.DataDir);
         Assert.Equal(Path.Combine("data", "index.json"), opts.OutPath);
@@ -77,48 +77,196 @@ public class OptionsTests
         Assert.True(opts2.Help);
     }
 
+    private static readonly Func<string, string?> FakeEnv = name => name switch
+    {
+        "AZURE_OPENAI_ENDPOINT" => "https://env.openai.azure.com/",
+        "AZURE_OPENAI_EMBEDDING_DEPLOYMENT" => "env-deployment",
+        _ => null
+    };
+
     [Fact]
     public void Parse_EnvVarsUsedWhenFlagsMissing()
     {
-        var originalEndpoint = Environment.GetEnvironmentVariable("AZURE_OPENAI_ENDPOINT");
-        var originalDeployment = Environment.GetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT");
+        var opts = Options.Parse([], FakeEnv);
 
-        Environment.SetEnvironmentVariable("AZURE_OPENAI_ENDPOINT", "https://env.openai.azure.com/");
-        Environment.SetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "env-deployment");
-
-        try
-        {
-            var opts = Options.Parse([]);
-            Assert.Equal("https://env.openai.azure.com/", opts.Endpoint);
-            Assert.Equal("env-deployment", opts.Deployment);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("AZURE_OPENAI_ENDPOINT", originalEndpoint);
-            Environment.SetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", originalDeployment);
-        }
+        Assert.Equal("https://env.openai.azure.com/", opts.Endpoint);
+        Assert.Equal("env-deployment", opts.Deployment);
     }
 
     [Fact]
     public void Parse_FlagsOverrideEnvVars()
     {
-        var originalEndpoint = Environment.GetEnvironmentVariable("AZURE_OPENAI_ENDPOINT");
-        var originalDeployment = Environment.GetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT");
+        var opts = Options.Parse(
+            ["--endpoint", "https://flag.openai.azure.com/", "--deployment", "flag-deployment"], FakeEnv);
 
-        Environment.SetEnvironmentVariable("AZURE_OPENAI_ENDPOINT", "https://env.openai.azure.com/");
-        Environment.SetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "env-deployment");
+        Assert.Equal("https://flag.openai.azure.com/", opts.Endpoint);
+        Assert.Equal("flag-deployment", opts.Deployment);
+    }
 
-        try
-        {
-            var opts = Options.Parse(["--endpoint", "https://flag.openai.azure.com/", "--deployment", "flag-deployment"]);
-            Assert.Equal("https://flag.openai.azure.com/", opts.Endpoint);
-            Assert.Equal("flag-deployment", opts.Deployment);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("AZURE_OPENAI_ENDPOINT", originalEndpoint);
-            Environment.SetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", originalDeployment);
-        }
+    [Fact]
+    public void Parse_EnvAndFlagsAreResolvedIndependently()
+    {
+        var opts = Options.Parse(["--deployment", "flag-deployment"], FakeEnv);
+
+        Assert.Equal("https://env.openai.azure.com/", opts.Endpoint);
+        Assert.Equal("flag-deployment", opts.Deployment);
+    }
+
+    [Fact]
+    public void Parse_VerboseFlags()
+    {
+        Assert.True(Options.Parse(["--verbose"]).Verbose);
+        Assert.True(Options.Parse(["-v"]).Verbose);
+        Assert.False(Options.Parse([]).Verbose);
+    }
+
+    [Fact]
+    public void Parse_EmptyValueIsAccepted_AndLeftForConfigValidation()
+    {
+        var opts = Options.Parse(["--endpoint", ""], FakeEnv);
+
+        Assert.Equal("", opts.Endpoint); // an explicit empty flag wins over the env var
+    }
+
+    [Fact]
+    public void Parse_ValueMayContainSpacesAndEquals()
+    {
+        var opts = Options.Parse(["--data", "my data/dir=1"]);
+
+        Assert.Equal("my data/dir=1", opts.DataDir);
+    }
+
+    [Fact]
+    public void Parse_SwitchesAndValuesCanBeMixedInAnyOrder()
+    {
+        var opts = Options.Parse(["--force", "--data", "d", "-v", "--out", "o.json", "--dry-run"]);
+
+        Assert.Equal("d", opts.DataDir);
+        Assert.Equal("o.json", opts.OutPath);
+        Assert.True(opts.Force);
+        Assert.True(opts.DryRun);
+        Assert.True(opts.Verbose);
+    }
+
+    // ---------- Errors: Parse throws instead of exiting the process ----------
+
+    private static IReadOnlyList<string> ErrorsFor(params string[] args) =>
+        Assert.Throws<OptionsException>(() => Options.Parse(args, _ => null)).Errors;
+
+    [Theory]
+    [InlineData("--data")]
+    [InlineData("--out")]
+    [InlineData("--endpoint")]
+    [InlineData("--deployment")]
+    public void Parse_ValueFlagAtEnd_ReportsMissingValue(string flag)
+    {
+        var errors = ErrorsFor(flag);
+
+        Assert.Equal([$"Flag '{flag}' requires a value."], errors);
+    }
+
+    [Theory]
+    [InlineData("--data")]
+    [InlineData("--out")]
+    [InlineData("--endpoint")]
+    [InlineData("--deployment")]
+    public void Parse_ValueFlagFollowedByAnotherFlag_DoesNotSwallowIt(string flag)
+    {
+        // Previously "--data --dry-run" silently used "--dry-run" as the data directory.
+        var errors = ErrorsFor(flag, "--dry-run");
+
+        Assert.Equal([$"Flag '{flag}' requires a value."], errors); // --dry-run itself is fine
+    }
+
+    [Fact]
+    public void Parse_UnknownFlag_Throws()
+    {
+        var errors = ErrorsFor("--bogus");
+
+        Assert.Single(errors);
+        Assert.Contains("Unknown flag: '--bogus'", errors[0]);
+    }
+
+    [Theory]
+    [InlineData("-")]
+    [InlineData("--")]
+    [InlineData("---")]
+    [InlineData("--da$ta")]
+    [InlineData("--data x")]
+    public void Parse_MalformedFlag_Throws(string arg)
+    {
+        var errors = ErrorsFor(arg);
+
+        Assert.Contains(errors, e => e.StartsWith($"Malformed flag: '{arg}'"));
+    }
+
+    [Theory]
+    [InlineData("--force")]
+    [InlineData("--dry-run")]
+    [InlineData("-h")]
+    public void Parse_DuplicateSwitch_Throws(string flag)
+    {
+        var errors = ErrorsFor(flag, flag);
+
+        Assert.Single(errors);
+        Assert.Contains($"Duplicate flag: '{flag}'", errors[0]);
+    }
+
+    [Fact]
+    public void Parse_DuplicateValueFlag_Throws()
+    {
+        var errors = ErrorsFor("--data", "a", "--data", "b");
+
+        Assert.Single(errors);
+        Assert.Contains("Duplicate flag: '--data'", errors[0]);
+    }
+
+    [Fact]
+    public void Parse_StrayPositionalArgument_Throws()
+    {
+        var errors = ErrorsFor("--force", "oops");
+
+        Assert.Single(errors);
+        Assert.Contains("Unexpected argument: 'oops'", errors[0]);
+    }
+
+    [Fact]
+    public void Parse_ReportsAllProblemsAtOnce()
+    {
+        var errors = ErrorsFor("--bogus", "--force", "--force", "stray", "--out");
+
+        Assert.Equal(4, errors.Count);
+        Assert.Contains(errors, e => e.Contains("Unknown flag: '--bogus'"));
+        Assert.Contains(errors, e => e.Contains("Duplicate flag: '--force'"));
+        Assert.Contains(errors, e => e.Contains("Unexpected argument: 'stray'"));
+        Assert.Contains(errors, e => e.Contains("Flag '--out' requires a value."));
+    }
+
+    [Fact]
+    public void Parse_ValueAfterAnotherFlagsValue_IsNotMistakenForAFlagValue()
+    {
+        // "--data a b": "a" belongs to --data, so "b" is a stray argument.
+        var errors = ErrorsFor("--data", "a", "b");
+
+        Assert.Single(errors);
+        Assert.Contains("Unexpected argument: 'b'", errors[0]);
+    }
+
+    [Fact]
+    public void Parse_HelpDoesNotHideOtherErrors()
+    {
+        var errors = ErrorsFor("--help", "--bogus");
+
+        Assert.Contains(errors, e => e.Contains("Unknown flag: '--bogus'"));
+    }
+
+    [Fact]
+    public void OptionsException_MessageJoinsAllErrors()
+    {
+        var ex = Assert.Throws<OptionsException>(() => Options.Parse(["--a", "--b"], _ => null));
+
+        Assert.Contains("--a", ex.Message);
+        Assert.Contains("--b", ex.Message);
     }
 }
 
@@ -770,17 +918,15 @@ public class LoadExistingTests
     public void LoadExisting_CorruptedJson_ReturnsEmptyDictionaryAndWarns()
     {
         var tempFile = Path.GetTempFileName();
-        var originalOut = Console.Out;
-        using var stringWriter = new StringWriter();
-        Console.SetOut(stringWriter);
+        var log = new StringWriter(); // injected, so no global Console state is touched
 
         try
         {
             File.WriteAllText(tempFile, "{ invalid json }");
 
-            var dict = Program.LoadExisting(tempFile);
+            var dict = Program.LoadExisting(tempFile, log);
 
-            var output = stringWriter.ToString();
+            var output = log.ToString();
 
             Assert.NotNull(dict);
             Assert.Empty(dict);
@@ -789,8 +935,58 @@ public class LoadExistingTests
         }
         finally
         {
-            Console.SetOut(originalOut);
             File.Delete(tempFile);
         }
+    }
+
+    [Fact]
+    public void LoadExisting_DuplicateIds_ReturnsEmptyDictionaryAndWarns()
+    {
+        var tempFile = Path.GetTempFileName();
+        var log = new StringWriter();
+        try
+        {
+            File.WriteAllText(tempFile, """
+                {"embeddingDeployment":"d","dimensions":1,"createdUtc":"2024-01-01T00:00:00Z","chunks":[
+                  {"id":"x","type":"t","title":"a","text":"b","source":"s","tags":[],"related":[],"file":"f","hash":"h","vector":[1]},
+                  {"id":"x","type":"t","title":"a","text":"b","source":"s","tags":[],"related":[],"file":"f","hash":"h","vector":[1]}
+                ]}
+                """);
+
+            var dict = Program.LoadExisting(tempFile, log);
+
+            Assert.Empty(dict);
+            Assert.Contains("re-embedding everything", log.ToString());
+        }
+        finally { File.Delete(tempFile); }
+    }
+
+    [Fact]
+    public void LoadExisting_NullChunksList_ReturnsEmptyDictionary()
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tempFile, """{"embeddingDeployment":"d","dimensions":1,"createdUtc":"2024-01-01T00:00:00Z","chunks":null}""");
+
+            Assert.Empty(Program.LoadExisting(tempFile, new StringWriter()));
+        }
+        finally { File.Delete(tempFile); }
+    }
+
+    [Fact]
+    public void LoadExisting_ValidIndex_DoesNotWarn()
+    {
+        var tempFile = Path.GetTempFileName();
+        var log = new StringWriter();
+        try
+        {
+            File.WriteAllText(tempFile, """{"embeddingDeployment":"d","dimensions":1,"createdUtc":"2024-01-01T00:00:00Z","chunks":[]}""");
+
+            Program.LoadExisting(tempFile, log);
+
+            Assert.Equal("", log.ToString());
+        }
+        finally { File.Delete(tempFile); }
     }
 }
