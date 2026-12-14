@@ -6,6 +6,7 @@
 // embedding deployment) changed. Tags, related ids, org and period are not embedded,
 // so editing them is free.
 
+using System.ClientModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -145,17 +146,9 @@ internal static class Program
                 }
             }
         }
-        catch (AuthenticationFailedException ex)
+        catch (Exception ex) when (DescribeAzureFailure(ex) is { } lines)
         {
-            Console.Error.WriteLine($"Azure sign-in failed: {ex.Message}");
-            Console.Error.WriteLine("Run `az login`, and make sure your account has the " +
-                                    "'Cognitive Services OpenAI User' role on the Azure OpenAI resource.");
-            return 2;
-        }
-        catch (RequestFailedException ex)
-        {
-            Console.Error.WriteLine($"Azure OpenAI request failed ({ex.Status}): {ex.Message}");
-            Console.Error.WriteLine("Check the endpoint, the deployment name, and your role assignment.");
+            foreach (var line in lines) Console.Error.WriteLine(line);
             return 2;
         }
 
@@ -296,6 +289,63 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path)
     }
 
     // ---------- Helpers ----------
+
+    /// <summary>
+    /// Maps an Azure authentication or request failure to the lines to print (exit code 2).
+    /// Returns null for any other exception so it is not swallowed.
+    /// Azure.AI.OpenAI 2.x is built on System.ClientModel, so HTTP and network failures surface as
+    /// <see cref="ClientResultException"/> (Status 0 when no response arrived); Azure.Core's
+    /// <see cref="RequestFailedException"/> can still come from credentials.
+    /// Internal for white-box testing.
+    /// </summary>
+    internal static string[]? DescribeAzureFailure(Exception ex)
+    {
+        switch (ex)
+        {
+            // With the default retry policy, a network failure surfaces as "Retry failed after N tries"
+            // wrapping one ClientResultException per attempt. Report the first recognisable cause.
+            case AggregateException agg:
+                return agg.Flatten().InnerExceptions
+                    .Select(DescribeAzureFailure)
+                    .FirstOrDefault(d => d is not null);
+
+            case AuthenticationFailedException:
+                return
+                [
+                    $"Azure sign-in failed: {ex.Message}",
+                    "Run `az login`, and make sure your account has the " +
+                    "'Cognitive Services OpenAI User' role on the Azure OpenAI resource."
+                ];
+
+            case ClientResultException { Status: 0 } or HttpRequestException:
+                return
+                [
+                    $"Could not reach Azure OpenAI: {ex.InnerException?.Message ?? ex.Message}",
+                    "Check the endpoint URL and your network connection."
+                ];
+
+            case ClientResultException cre:
+                return RequestFailed(cre.Status, cre.Message);
+
+            case RequestFailedException rfe:
+                return RequestFailed(rfe.Status, rfe.Message);
+
+            default:
+                return null;
+        }
+
+        static string[] RequestFailed(int status, string message) =>
+        [
+            $"Azure OpenAI request failed ({status}): {message}",
+            status switch
+            {
+                401 or 403 => "Check that your account has the 'Cognitive Services OpenAI User' role on the resource.",
+                404 => "Check the endpoint and the deployment name.",
+                429 => "The request was rate limited; wait and re-run. Nothing was written to the index.",
+                _ => "Check the endpoint, the deployment name, and your role assignment."
+            }
+        ];
+    }
 
     /// <summary>
     /// Formats title + text for embedding. Internal for white-box testing.

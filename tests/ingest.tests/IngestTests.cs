@@ -2,7 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Net.Http;
 using System.Text.Json;
+using Azure;
+using Azure.Identity;
+using Moq;
 using Xunit;
 using IngestTests.Factories;
 using IngestTests.Helpers;
@@ -161,6 +167,109 @@ public class ComputeHashTests
 
         Assert.Matches("^[0-9A-F]+$", hash);
         Assert.Equal(64, hash.Length); // SHA256 = 32 bytes = 64 hex chars
+    }
+}
+
+public class DescribeAzureFailureTests
+{
+    private static ClientResultException ClientError(int status, string message = "boom")
+    {
+        var response = new Mock<PipelineResponse>();
+        response.SetupGet(r => r.Status).Returns(status);
+        return new ClientResultException(message, response.Object);
+    }
+
+    [Theory]
+    [InlineData(401, "Cognitive Services OpenAI User")]
+    [InlineData(403, "Cognitive Services OpenAI User")]
+    [InlineData(404, "deployment name")]
+    [InlineData(429, "rate limited")]
+    [InlineData(500, "role assignment")]
+    public void ClientResultException_WithStatus_MapsToRequestFailed(int status, string hint)
+    {
+        var lines = Program.DescribeAzureFailure(ClientError(status, "boom"));
+
+        Assert.NotNull(lines);
+        Assert.Contains($"Azure OpenAI request failed ({status}): boom", lines![0]);
+        Assert.Contains(hint, lines[1]);
+    }
+
+    [Fact]
+    public void ClientResultException_WithoutResponse_MapsToCouldNotReach()
+    {
+        var ex = new ClientResultException("HTTP failure", response: null, new HttpRequestException("Connection refused"));
+
+        var lines = Program.DescribeAzureFailure(ex);
+
+        Assert.NotNull(lines);
+        Assert.Contains("Could not reach Azure OpenAI: Connection refused", lines![0]);
+        Assert.Contains("network connection", lines[1]);
+    }
+
+    [Fact]
+    public void HttpRequestException_MapsToCouldNotReach()
+    {
+        var lines = Program.DescribeAzureFailure(new HttpRequestException("no route"));
+
+        Assert.NotNull(lines);
+        Assert.Contains("Could not reach Azure OpenAI: no route", lines![0]);
+    }
+
+    [Fact]
+    public void AuthenticationFailedException_MapsToSignInFailed()
+    {
+        var lines = Program.DescribeAzureFailure(new AuthenticationFailedException("no token"));
+
+        Assert.NotNull(lines);
+        Assert.Contains("Azure sign-in failed: no token", lines![0]);
+        Assert.Contains("az login", lines[1]);
+    }
+
+    [Fact]
+    public void CredentialUnavailableException_IsTreatedAsSignInFailure()
+    {
+        // Thrown by DefaultAzureCredential when nothing is signed in; derives from AuthenticationFailedException.
+        var lines = Program.DescribeAzureFailure(new CredentialUnavailableException("not signed in"));
+
+        Assert.NotNull(lines);
+        Assert.Contains("Azure sign-in failed", lines![0]);
+    }
+
+    [Fact]
+    public void RequestFailedException_MapsToRequestFailed()
+    {
+        var lines = Program.DescribeAzureFailure(new RequestFailedException(404, "not found"));
+
+        Assert.NotNull(lines);
+        Assert.Contains("Azure OpenAI request failed (404)", lines![0]);
+    }
+
+    [Fact]
+    public void AggregateException_FromRetries_IsUnwrapped()
+    {
+        // "Retry failed after 4 tries" wraps one ClientResultException per attempt.
+        var attempt = new ClientResultException("Connection refused", response: null, new HttpRequestException("Connection refused"));
+        var agg = new AggregateException("Retry failed after 4 tries.", attempt, attempt, attempt, attempt);
+
+        var lines = Program.DescribeAzureFailure(agg);
+
+        Assert.NotNull(lines);
+        Assert.Contains("Could not reach Azure OpenAI: Connection refused", lines![0]);
+    }
+
+    [Fact]
+    public void AggregateException_WithOnlyUnrelatedCauses_IsNotHandled()
+    {
+        var agg = new AggregateException(new InvalidOperationException("bug"));
+
+        Assert.Null(Program.DescribeAzureFailure(agg));
+    }
+
+    [Fact]
+    public void UnrelatedException_IsNotHandled()
+    {
+        Assert.Null(Program.DescribeAzureFailure(new InvalidOperationException("bug")));
+        Assert.Null(Program.DescribeAzureFailure(new NullReferenceException()));
     }
 }
 
