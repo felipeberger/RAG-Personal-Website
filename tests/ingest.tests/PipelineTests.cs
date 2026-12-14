@@ -50,9 +50,9 @@ internal sealed class Harness : IDisposable
 
     public Options Opts(
         string? endpoint = Endpoint, string? deployment = Deployment,
-        bool dryRun = false, bool force = false, bool help = false) =>
+        bool dryRun = false, bool force = false, bool help = false, bool check = false) =>
         new(DataDir: Dir, OutPath: OutPath, Endpoint: endpoint, Deployment: deployment,
-            DryRun: dryRun, Force: force, Help: help, Verbose: false);
+            DryRun: dryRun, Force: force, Help: help, Verbose: false, Check: check);
 
     public async Task<(int Exit, string Out, string Err)> RunAsync(FakeEmbedder? embedder = null, Options? opts = null)
     {
@@ -102,11 +102,9 @@ public class RunAsyncTests
         await h.RunAsync();
 
         var root = h.ReadIndex();
-        Assert.Equal(["chunks", "createdUtc", "dimensions", "embeddingDeployment"],
-            root.EnumerateObject().Select(p => p.Name).Order());
-        Assert.Equal(
-            ["file", "hash", "id", "org", "period", "related", "source", "tags", "text", "title", "type", "vector"],
-            h.IndexChunk("a").EnumerateObject().Select(p => p.Name).Order());
+        // The same lists tests/api.tests pins the API's models to (see IndexContract).
+        Assert.Equal(IndexContract.RootKeys, root.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(IndexContract.ChunkKeys, h.IndexChunk("a").EnumerateObject().Select(p => p.Name).Order());
     }
 
     [Fact]

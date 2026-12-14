@@ -113,6 +113,8 @@ internal static class Program
         foreach (var g in chunks.GroupBy(c => c.Source))
             stdout.WriteLine($"  {g.Key}: {g.Count()}");
 
+        if (opts.Check) return RunCheck(chunks, opts, stdout, stderr);
+
         if (opts.DryRun)
         {
             stdout.WriteLine("Dry run: validation passed, nothing embedded.");
@@ -383,6 +385,121 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
         }
     }
 
+    // ---------- Stale-index check (--check) ----------
+
+    private const int MaxCheckProblemsShown = 20;
+
+    /// <summary>
+    /// Offline check that the committed index still matches the source chunks. Exit code 0 when
+    /// up to date, 1 when stale, missing or unreadable. Never touches Azure.
+    /// </summary>
+    private static int RunCheck(IReadOnlyList<Chunk> chunks, Options opts, TextWriter stdout, TextWriter stderr)
+    {
+        var (index, readError) = ReadIndexFile(opts.OutPath);
+        if (index is null)
+        {
+            stderr.WriteLine($"error: {readError}");
+            stderr.WriteLine(StaleHint);
+            return 1;
+        }
+
+        var problems = CheckIndex(chunks, index, opts.Deployment);
+        if (problems.Count > 0)
+        {
+            stderr.WriteLine($"error: {opts.OutPath} is out of date ({problems.Count} problem(s)):");
+            foreach (var problem in problems.Take(MaxCheckProblemsShown)) stderr.WriteLine($"  {problem}");
+            if (problems.Count > MaxCheckProblemsShown)
+                stderr.WriteLine($"  ... and {problems.Count - MaxCheckProblemsShown} more");
+            stderr.WriteLine(StaleHint);
+            return 1;
+        }
+
+        stdout.WriteLine(
+            $"Index is up to date: {index.Chunks.Count} chunks, {index.Dimensions} dimensions, " +
+            $"deployment '{index.EmbeddingDeployment}'.");
+        return 0;
+    }
+
+    private const string StaleHint =
+        "Regenerate it with `dotnet run --project tools/ingest` (needs Azure access) and commit data/index.json.";
+
+    /// <summary>
+    /// Compares the index with the source chunks and returns one message per problem (empty when
+    /// the index is current). A chunk is stale when any stored field differs from its source, which
+    /// covers every field the API serves (title, text, type, org, period, source, tags, related, file).
+    /// Also reports entries that no longer exist in the sources and unusable vectors.
+    /// When <paramref name="expectedDeployment"/> is given, the index must have been built with it.
+    /// Internal for white-box testing — pure logic.
+    /// </summary>
+    internal static List<string> CheckIndex(
+        IReadOnlyList<Chunk> chunks, IndexFile index, string? expectedDeployment = null)
+    {
+        var problems = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(expectedDeployment) &&
+            !string.Equals(index.EmbeddingDeployment, expectedDeployment, StringComparison.Ordinal))
+            problems.Add(
+                $"index was built with deployment '{index.EmbeddingDeployment}', expected '{expectedDeployment}'");
+
+        var entries = new Dictionary<string, IndexedChunk>();
+        foreach (var entry in index.Chunks ?? [])
+        {
+            if (entry is null) { problems.Add("index contains a null entry"); continue; }
+            if (!entries.TryAdd(entry.Id, entry)) problems.Add($"{entry.Id}: duplicated in the index");
+        }
+
+        foreach (var c in chunks)
+        {
+            if (!entries.TryGetValue(c.Id, out var e))
+            {
+                problems.Add($"{c.Id}: missing from the index");
+                continue;
+            }
+
+            var changed = new List<string>();
+            if (c.Type != e.Type) changed.Add("type");
+            if (c.Title != e.Title) changed.Add("title");
+            if (c.Text != e.Text) changed.Add("text");
+            if (c.Org != e.Org) changed.Add("org");
+            if (c.Period != e.Period) changed.Add("period");
+            if (c.Source != e.Source) changed.Add("source");
+            if (c.File != e.File) changed.Add("file");
+            if (!c.Tags.SequenceEqual(e.Tags ?? [])) changed.Add("tags");
+            if (!c.Related.SequenceEqual(e.Related ?? [])) changed.Add("related");
+            if (changed.Count > 0) problems.Add($"{c.Id}: changed since the index was built ({string.Join(", ", changed)})");
+
+            if (e.Vector is not { Length: > 0 })
+                problems.Add($"{c.Id}: has no vector");
+            else if (e.Vector.Length != index.Dimensions)
+                problems.Add($"{c.Id}: vector has {e.Vector.Length} dimensions but the index says {index.Dimensions}");
+        }
+
+        var sourceIds = chunks.Select(c => c.Id).ToHashSet();
+        foreach (var id in entries.Keys.Where(id => !sourceIds.Contains(id)))
+            problems.Add($"{id}: in the index but no longer in the source files");
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Reads the index file strictly (unlike <see cref="LoadExisting"/>, which forgives problems and
+    /// just re-embeds). Returns the index, or an error message. Internal for white-box testing.
+    /// </summary>
+    internal static (IndexFile? Index, string? Error) ReadIndexFile(string path)
+    {
+        if (!File.Exists(path)) return (null, $"{path} not found");
+
+        try
+        {
+            var index = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(path), JsonIn);
+            return index is null ? (null, $"{path} is empty") : (index, null);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return (null, $"could not read {path} ({ex.Message})");
+        }
+    }
+
     // ---------- Helpers ----------
 
     /// <summary>
@@ -495,7 +612,7 @@ internal sealed class OptionsException(IReadOnlyList<string> errors) : Exception
 
 internal sealed record Options(
     string DataDir, string OutPath, string? Endpoint, string? Deployment,
-    bool DryRun, bool Force, bool Help, bool Verbose)
+    bool DryRun, bool Force, bool Help, bool Verbose, bool Check = false)
 {
     private static readonly HashSet<string> ValueFlags = new(StringComparer.Ordinal)
     {
@@ -504,7 +621,7 @@ internal sealed record Options(
 
     private static readonly HashSet<string> SwitchFlags = new(StringComparer.Ordinal)
     {
-        "--dry-run", "--force", "--help", "-h", "--verbose", "-v"
+        "--dry-run", "--force", "--check", "--help", "-h", "--verbose", "-v"
     };
 
     /// <summary>
@@ -556,6 +673,14 @@ internal sealed record Options(
             }
         }
 
+        if (switches.Contains("--check"))
+        {
+            // --check only reads: it never embeds or writes, so these make no sense with it.
+            foreach (var other in new[] { "--dry-run", "--force" })
+                if (switches.Contains(other))
+                    errors.Add($"--check cannot be combined with {other}.");
+        }
+
         if (errors.Count > 0) throw new OptionsException(errors);
 
         var dataDir = values.GetValueOrDefault("--data") ?? "data";
@@ -567,7 +692,8 @@ internal sealed record Options(
             DryRun: switches.Contains("--dry-run"),
             Force: switches.Contains("--force"),
             Help: switches.Contains("--help") || switches.Contains("-h"),
-            Verbose: switches.Contains("--verbose") || switches.Contains("-v"));
+            Verbose: switches.Contains("--verbose") || switches.Contains("-v"),
+            Check: switches.Contains("--check"));
     }
 
     /// <summary>
@@ -599,6 +725,8 @@ internal sealed record Options(
           --deployment <name>   Embedding deployment name (or env AZURE_OPENAI_EMBEDDING_DEPLOYMENT)
           --dry-run             Validate the chunk files only; no Azure calls
           --force               Re-embed every chunk, ignoring the existing index
+          --check               Verify the index file matches the chunk files; no Azure calls.
+                                Exits 1 if it is out of date (for CI).
           -v, --verbose         Verbose output
           -h, --help            Show this help
 

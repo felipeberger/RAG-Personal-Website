@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../tools/ingest/Ingest.csproj" />
+    <!-- The JSON keys that tools/ingest writes and the API reads; shared with tests/api.tests. -->
+    <Compile Include="../shared/IndexContract.cs" Link="IndexContract.cs" />
   </ItemGroup>
 
 </Project>
