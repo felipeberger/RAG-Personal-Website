@@ -27,8 +27,19 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
 - `tools/ingest/Ingest.cs`: the tool. `Main` loads `.env` and parses options, then calls `RunAsync`, which orchestrates small internal steps: `LoadChunks`, `Validate`, `LoadExisting`, `Plan` (what to reuse vs embed), `EmbedAsync` (batches), `CheckDimensions`, `WriteIndex` (atomic), plus `DescribeAzureFailure` (maps Azure errors to exit code 2). `--check` runs `ReadIndexFile` + `CheckIndex` instead of embedding. The embedder factory and output writers are injected into `RunAsync` so tests run the full pipeline without Azure. Also holds the record types (`RawChunk`, `Chunk`, `PendingChunk`, `IndexedChunk`, `IndexFile`, `Options`).
 - `tools/ingest/DotEnv.cs`: minimal `.env` loader. It is also compiled into the API (`api/Api.csproj` links it), so changes affect both.
 - `tools/ingest/Ingest.csproj`: SDK-style project. Packages: `Azure.AI.OpenAI`, `Azure.Identity`, `Microsoft.Extensions.AI.OpenAI`. Internals are visible to `ingest.tests`.
-- `tests/ingest.tests/`: xUnit project (also uses Moq). `IngestTests.cs` covers options, hashing, `EmbedInput`, validation, loading, `LoadExisting` and Azure error mapping; `PipelineTests.cs` drives `RunAsync` end to end with a fake embedder (incremental reuse, removed chunks, `--force`, batching, dimension and atomic-write checks, exit codes); `CheckTests.cs` covers `--check`; `DotEnvTests.cs` covers the `.env` loader. Helpers: `Factories/ChunkFactory.cs`, `Helpers/FakeEmbedder.cs`, `Helpers/TestTempDir.cs`.
-- `tests/api.tests/`: xUnit project that references the API. It loads the committed `data/index.json` through the API's real `KnowledgeStore` (dimensions, vectors, `related` ids, search, deployment matching `api/appsettings.json`) and pins the API's `IndexFile` / `IndexedChunk` JSON keys.
+- `tests/ingest.tests/`: xUnit project (also uses Moq).
+  - `IngestTests.cs`: options, hashing, `EmbedInput`, validation, loading, `LoadExisting` and Azure error mapping.
+  - `PipelineTests.cs`: drives `RunAsync` end to end with a fake embedder (incremental reuse, removed chunks, `--force`, batching, dimension and atomic-write checks, exit codes).
+  - `CheckTests.cs`: `--check`.
+  - `EdgeCaseTests.cs`: `Validate` thresholds and whitespace/duplicate/related rules, `LoadChunks` (malformed content, BOM, ordering, ignored files, unreadable files) and `LoadExisting` (damaged indexes).
+  - `HashAndPlanEdgeCaseTests.cs`: the pinned hash recipe, `EmbedInput`, `Plan`, `Build`, `EmbedAsync` batching, and `.env` parsing edge cases.
+  - `DotEnvTests.cs`: the `.env` loader.
+  - Helpers: `Factories/ChunkFactory.cs`, `Helpers/FakeEmbedder.cs`, `Helpers/TestTempDir.cs`.
+  - `HashRecipe_IsPinned` fixes the exact SHA-256 values. If it fails, the hash recipe changed and every stored vector is invalid: see "Ask first".
+- `tests/api.tests/`: xUnit project that references the API.
+  - `IndexContractTests.cs`: loads the committed `data/index.json` through the API's real `KnowledgeStore` (dimensions, vectors, `related` ids, search, deployment matching `api/appsettings.json`) and pins the API's `IndexFile` / `IndexedChunk` JSON keys.
+  - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs`: unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
+  - The web app (`web/`) has no test runner yet.
 - `tests/shared/IndexContract.cs`: the JSON keys of `index.json` (`RootKeys`, `ChunkKeys`). Compiled into both test projects, so changing the shape on either side without the other, or without updating this file, fails a test.
 
 Testing conventions: tests must not depend on or change process-wide state. Inject environment lookups (`Options.Parse(args, getEnv)`) and `TextWriter`s instead of using `Environment.SetEnvironmentVariable` on real variables or `Console.SetOut`. The one exception is `DotEnvTests`, which uses unique random variable names.
@@ -56,7 +67,7 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 
 ## How it behaves (keep these properties)
 
-- **Validate before spending money.** Errors (duplicate or empty ids, empty title or text, invalid JSON) stop the run with exit code 1 before any Azure call. Warnings (very short or very long text, `related` ids that do not exist) do not stop it.
+- **Validate before spending money.** Errors (duplicate or empty ids, empty title or text, invalid JSON, a chunk file that cannot be read) stop the run with exit code 1 before any Azure call. A damaged existing `index.json` (invalid JSON, a null or duplicate entry, unreadable) is never fatal: it is reported as a warning and everything is re-embedded. Warnings (very short or very long text, `related` ids that do not exist) do not stop it.
 - **Incremental.** A chunk is re-embedded only when its hash changes. The hash covers the endpoint, the deployment name and the embedded input (`title + text`). Changing `tags`, `related`, `org` or `period` must not trigger re-embedding.
   - The endpoint is included on purpose: a deployment name only identifies a model within one Azure resource, and two resources can back the same name with different models whose vectors are incompatible but have the same dimensions (the dimension check would not catch that).
   - The endpoint is compared as the raw string, so changing it (even a trailing slash or letter case) re-embeds every chunk. Use the same endpoint value everywhere you run ingest.
