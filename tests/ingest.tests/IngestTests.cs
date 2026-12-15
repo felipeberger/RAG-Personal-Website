@@ -114,6 +114,52 @@ public class OptionsTests
             Environment.SetEnvironmentVariable("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", originalDeployment);
         }
     }
+
+    [Fact]
+    public void Parse_UnknownFlag_Throws()
+    {
+        var ex = Assert.Throws<FormatException>(() => Options.Parse(["--unknown-flag"]));
+        Assert.Contains("Unknown flag", ex.Message);
+        Assert.Contains("--unknown-flag", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_MalformedFlag_Throws()
+    {
+        var ex = Assert.Throws<FormatException>(() => Options.Parse(["--malformed@flag"]));
+        Assert.Contains("Malformed flag", ex.Message);
+        Assert.Contains("--malformed@flag", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_DuplicateFlag_Throws()
+    {
+        var ex = Assert.Throws<FormatException>(() => Options.Parse(["--data", "dir1", "--data", "dir2"]));
+        Assert.Contains("Duplicate flag", ex.Message);
+        Assert.Contains("--data", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_MultipleErrors_ReportsAll()
+    {
+        var ex = Assert.Throws<FormatException>(() => Options.Parse(["--bad@flag", "--data", "dir1", "--data", "dir2"]));
+        var msg = ex.Message;
+        Assert.Contains("Malformed flag", msg);
+        Assert.Contains("Duplicate flag", msg);
+        Assert.Contains("Unknown flag", msg);
+    }
+
+    [Fact]
+    public void Parse_ValidFlags_DoNotThrow()
+    {
+        var opts = Options.Parse(["--data", "dir", "--out", "file.json", "--endpoint", "https://x", "--deployment", "d", "--dry-run", "--force", "--verbose", "-h"]);
+        Assert.Equal("dir", opts.DataDir);
+        Assert.Equal("file.json", opts.OutPath);
+        Assert.True(opts.DryRun);
+        Assert.True(opts.Force);
+        Assert.True(opts.Verbose);
+        Assert.True(opts.Help);
+    }
 }
 
 public class ComputeHashTests
