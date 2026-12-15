@@ -49,6 +49,7 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
 - `web/src/**/*.test.ts(x)`: Vitest unit tests for the web app (the only added dev dependency is `vitest`; components are rendered with `react-dom/server`, so no DOM library is needed).
   - `chat/streamChat.test.ts`: the request, event delivery, chunk splitting (including multi-byte characters), the error event, HTTP status mapping to visitor-safe messages, network failure and cancellation.
   - `chat/streamChat.contract.test.ts`: parses `tests/shared/chat-stream.sample.txt` whole, one byte at a time and cut at every position.
+  - `chat/MessageContent.test.tsx`: auto-linking of emails and URLs (trailing punctuation and markdown characters such as `**` or a backtick around a URL, `@` inside URLs, `www.`, many links, escaping, no `javascript:` links).
   - `cv/cv.test.ts`: structural sanity of the CV data.
 - `tests/shared/chat-stream.sample.txt`: the exact bytes the API sends for a fixed question. `ApiHttpTests` asserts the API produces it byte for byte and the web contract test asserts the client understands it, so the wire format cannot change on one side only. It is marked `-text` in `.gitattributes`: never let line endings be converted.
 - The web app needs Node `^20.19 || >=22.12` (Vite 7; see `engines` in `web/package.json`). `web/.nvmrc` pins `20.20.2` (`nvm use` in `web/`) and `web/.npmrc` sets `engine-strict=true`, so `npm install`/`npm ci` refuse to run on an older Node instead of failing later with confusing module errors.

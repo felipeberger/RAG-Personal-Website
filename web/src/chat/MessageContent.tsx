@@ -1,33 +1,70 @@
 import React from 'react';
 
+const EMAIL = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/;
+// Not "\b": "_" is a word character, so "\b" would miss a URL written as "__https://x.com__".
+const URL_START = /(?<![A-Za-z0-9])(?:https?:\/\/|www\.)/;
+const URL = new RegExp(`${URL_START.source}[^\\s<>"']+`);
+
+// One regex with two capture groups. String.split puts the captures in the result, so it comes back as
+// [text, email, url, text, email, url, ..., text] and the position of a piece says what it is. (Re-testing
+// each piece with a regex would be wrong: a URL such as https://x.com/?to=a@b.com also matches the email regex.)
+const LINKS = new RegExp(`(${EMAIL.source})|(${URL.source})`, 'g');
+
+const count = (text: string, char: string) => text.split(char).length - 1;
+
+// Characters that end a sentence, or that close markdown the model may write around a link
+// ("**https://x.com**", "`https://x.com`", "[https://x.com]"). They are not rendered, so they stay out of the link.
+const TRAILING = '.,;:!?*_`]}';
+
+/**
+ * A URL in running text usually ends before the punctuation that closes the sentence ("see https://x.com/a.").
+ * Splits that trailing punctuation off, keeping a ")" that is balanced by a "(" inside the URL (Wikipedia links).
+ */
+function splitTrailingPunctuation(url: string): [link: string, trailing: string] {
+  let end = url.length;
+  while (end > 0) {
+    const last = url[end - 1];
+    const head = url.slice(0, end);
+    if (TRAILING.includes(last)) end--;
+    else if (last === ')' && count(head, ')') > count(head, '(')) end--;
+    else break;
+  }
+  return [url.slice(0, end), url.slice(end)];
+}
+
 /** Splits text into segments, auto-linking emails and URLs */
 function parseContent(text: string): React.ReactNode[] {
-  // Regex for emails and URLs
-  const emailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
-  const urlRegex = /\b(?:https?:\/\/|www\.)[^\s<>"']+/g;
-  const combinedRegex = new RegExp(`(${emailRegex.source})|(${urlRegex.source})`, 'g');
-
-  const parts = text.split(combinedRegex);
+  const parts = text.split(LINKS);
   const nodes: React.ReactNode[] = [];
 
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (!part) continue;
+  for (let i = 0; i < parts.length; i += 3) {
+    const plain = parts[i];
+    const email = parts[i + 1];
+    const url = parts[i + 2];
 
-    if (emailRegex.test(part)) {
+    if (plain) nodes.push(plain);
+
+    if (email) {
       nodes.push(
         <a
           key={`email-${i}`}
-          href={`mailto:${part}`}
+          href={`mailto:${email}`}
           target="_blank"
           rel="noopener noreferrer"
           className="message-link"
         >
-          {part}
-        </a>
+          {email}
+        </a>,
       );
-    } else if (urlRegex.test(part)) {
-      const href = part.startsWith('http') ? part : `https://${part}`;
+    } else if (url) {
+      const [link, trailing] = splitTrailingPunctuation(url);
+      // Nothing left after the scheme (for example "https://."): not a link.
+      if (link.replace(URL_START, '') === '') {
+        nodes.push(url);
+        continue;
+      }
+
+      const href = link.startsWith('http') ? link : `https://${link}`;
       nodes.push(
         <a
           key={`url-${i}`}
@@ -36,11 +73,10 @@ function parseContent(text: string): React.ReactNode[] {
           rel="noopener noreferrer"
           className="message-link"
         >
-          {part}
-        </a>
+          {link}
+        </a>,
       );
-    } else {
-      nodes.push(part);
+      if (trailing) nodes.push(trailing);
     }
   }
 
