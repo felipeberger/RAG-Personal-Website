@@ -145,5 +145,8 @@ internal sealed class AiSettings
     public string EmbeddingDeployment { get; set; } = "text-embedding-3-small";
     public string ChatDeployment { get; set; } = "chat";
     public string IndexPath { get; set; } = "data/index.json";
-    public string[] AllowedOrigins { get; set; } = ["http://localhost:5173"];
+    // No default here on purpose: the configuration binder APPENDS configured items to an array property's
+    // default, so a default would stay allowed next to whatever production sets. appsettings.json carries
+    // the local-development origin instead.
+    public string[] AllowedOrigins { get; set; } = [];
 }
