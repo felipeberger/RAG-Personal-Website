@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ApiTests.Helpers;
 using Xunit;
 
 namespace ApiTests;
@@ -12,13 +13,7 @@ public class IndexContractTests
 {
     // ---------- Locating the committed files ----------
 
-    private static string RepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "PersonalSite.slnx")))
-                return dir.FullName;
-        throw new InvalidOperationException("Could not find the repository root (PersonalSite.slnx).");
-    }
+    private static string RepoRoot() => RepoPaths.Root();
 
     private static string CommittedIndexPath() => Path.Combine(RepoRoot(), "data", "index.json");
 

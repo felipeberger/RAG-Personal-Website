@@ -45,6 +45,33 @@ jobs:
       - name: Test API and ingest/API contract
         run: dotnet test tests/api.tests/api.tests.csproj --no-build --configuration Release --verbosity normal
 
+  # The web app: unit tests plus the type-check and production build. The tests read
+  # tests/shared/chat-stream.sample.txt, the wire-format sample the API tests also verify.
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Type-check and build
+        run: npm run build
+
   # Needs no Azure credentials: validates the chunk files and checks the committed index.
   validate-ingest:
     runs-on: ubuntu-24.04
