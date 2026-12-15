@@ -1,0 +1,15 @@
+event: sources
+data: ["c0","c1","c2","c3","c7"]
+
+event: delta
+data: "Hel"
+
+event: delta
+data: "lo\n\nworld"
+
+event: delta
+data: " \u2013 caf\u00E9"
+
+event: done
+data: {}
+

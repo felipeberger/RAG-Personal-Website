@@ -16,7 +16,19 @@ internal static class DotEnv
             var path = Path.Combine(dir.FullName, ".env");
             if (!File.Exists(path)) continue;
 
-            foreach (var (key, value) in Parse(File.ReadLines(path)))
+            // Parse the whole file before touching the environment, so a bad line anywhere
+            // means nothing is applied (no half-loaded configuration).
+            List<(string Key, string Value)> entries;
+            try
+            {
+                entries = Parse(File.ReadLines(path)).ToList();
+            }
+            catch (FormatException ex)
+            {
+                throw new FormatException($"{path}: {ex.Message}", ex);
+            }
+
+            foreach (var (key, value) in entries)
                 // Only set if not already defined in real environment.
                 // Explicitly empty ("") counts as defined — don't override with .env value.
                 if (Environment.GetEnvironmentVariable(key) is null)
@@ -67,11 +79,9 @@ internal static class DotEnv
             if (!seenKeys.Add(key))
                 throw new FormatException($"Duplicate key in .env: '{key}'. Each key can only be defined once.");
 
-            var quoted = value.Length >= 2 &&
-                         ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\''));
-            if (quoted)
+            if (TryUnquote(value, out var unquoted))
             {
-                value = value[1..^1];
+                value = unquoted;
             }
             else
             {
@@ -81,6 +91,40 @@ internal static class DotEnv
 
             yield return (key, value);
         }
+    }
+
+    /// <summary>
+    /// Unquotes a value that starts with a single or double quote.
+    /// Accepts <c>"text"</c> and <c>"text" # trailing comment</c> (the first closing quote ends the value).
+    /// Falls back to stripping the outer quotes when the value starts and ends with the same quote
+    /// (so <c>"say "hi""</c> yields <c>say "hi"</c>). Returns false for unquoted or unterminated values.
+    /// </summary>
+    private static bool TryUnquote(string value, out string result)
+    {
+        result = value;
+        if (value.Length < 2) return false;
+
+        var quote = value[0];
+        if (quote != '"' && quote != '\'') return false;
+
+        var close = value.IndexOf(quote, 1);
+        if (close < 0) return false; // unterminated: keep the value literally
+
+        // Like unquoted values, a trailing comment needs whitespace before the '#'.
+        var rest = value[(close + 1)..];
+        if (rest.Length == 0 || (char.IsWhiteSpace(rest[0]) && rest.TrimStart() is { Length: 0 } or ['#', ..]))
+        {
+            result = value[1..close];
+            return true;
+        }
+
+        if (value[^1] == quote)
+        {
+            result = value[1..^1];
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

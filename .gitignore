@@ -8,6 +8,9 @@ data/index.json.tmp
 
 .env
 
+# Local agent-specific files (shared skills live in SKILLS.md)
+.claude/
+
 # Package installation files
 *.deb
 *.rpm

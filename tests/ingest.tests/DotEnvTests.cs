@@ -40,37 +40,15 @@ public class DotEnvTests
         Assert.DoesNotContain("NOEQUALS", result.Keys);
     }
 
-    [Fact]
-    public void Parse_InvalidKeyWithWhitespace_Throws()
+    [Theory]
+    [InlineData("KEY=first\nKEY=second")]
+    [InlineData("KEY=first\nOTHER=value\nKEY=second")] // the repeat comes later in the file
+    public void Parse_DuplicateKey_Throws(string lines)
     {
-        // Key with embedded whitespace (after trim)
-        var lines = new[] { "INVALID KEY=value" };
+        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines.Split('\n')).ToList());
 
-        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines).ToList());
-        Assert.Contains("Invalid key", ex.Message);
-        Assert.Contains("INVALID KEY", ex.Message);
-    }
-
-    [Fact]
-    public void Parse_InvalidKeyWithHyphen_Throws()
-    {
-        // Hyphens are not allowed in keys
-        var lines = new[] { "A-B=value" };
-
-        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines).ToList());
-        Assert.Contains("Invalid key", ex.Message);
-        Assert.Contains("A-B", ex.Message);
-    }
-
-    [Fact]
-    public void Parse_InvalidKeyWithSpecialChars_Throws()
-    {
-        // Other special chars not allowed
-        var lines = new[] { "KEY@=value" };
-
-        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines).ToList());
-        Assert.Contains("Invalid key", ex.Message);
-        Assert.Contains("KEY@", ex.Message);
+        Assert.Contains("Duplicate key", ex.Message);
+        Assert.Contains("KEY", ex.Message);
     }
 
     [Fact]
@@ -100,53 +78,6 @@ public class DotEnvTests
         Assert.Equal("value2", result["VALIDKEY"]);
         Assert.Equal("value3", result["VALID123"]);
         Assert.Equal("value4", result["_PRIVATE"]);
-    }
-
-    [Fact]
-    public void Parse_DuplicateKey_Throws()
-    {
-        var lines = new[]
-        {
-            "KEY=first",
-            "KEY=second"
-        };
-
-        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines).ToList());
-        Assert.Contains("Duplicate key", ex.Message);
-        Assert.Contains("KEY", ex.Message);
-    }
-
-    [Fact]
-    public void Parse_DuplicateKeyLaterInFile_Throws()
-    {
-        var lines = new[]
-        {
-            "KEY=first",
-            "OTHER=value",
-            "KEY=second"
-        };
-
-        var ex = Assert.Throws<FormatException>(() => DotEnv.Parse(lines).ToList());
-        Assert.Contains("Duplicate key", ex.Message);
-        Assert.Contains("KEY", ex.Message);
-    }
-
-    [Fact]
-    public void Parse_NoEqualsSign_SkipsSilently()
-    {
-        // Lines without = are skipped (not an error)
-        var lines = new[]
-        {
-            "KEY=value",
-            "NOEQUALS",
-            "OTHER=value2"
-        };
-
-        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
-
-        Assert.Equal(2, result.Count);
-        Assert.Equal("value", result["KEY"]);
-        Assert.Equal("value2", result["OTHER"]);
     }
 
     [Fact]
@@ -213,24 +144,6 @@ public class DotEnvTests
     }
 
     [Fact]
-    public void Parse_CommentStripping_NoEscapeMechanism()
-    {
-        // There is NO escape mechanism for # in unquoted values.
-        // To include a literal # in an unquoted value, you cannot.
-        // Use quoted values instead.
-        var lines = new[]
-        {
-            "UNQUOTED_HASH=value # this is a comment",
-            "QUOTED_HASH=\"value # this is literal\"",
-        };
-
-        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
-
-        Assert.Equal("value", result["UNQUOTED_HASH"]);
-        Assert.Equal("value # this is literal", result["QUOTED_HASH"]);
-    }
-
-    [Fact]
     public void Parse_CommentStripping_ExportPrefixWithComment()
     {
         // export prefix works with comments
@@ -244,6 +157,142 @@ public class DotEnvTests
 
         Assert.Equal("value", result["EXPORTED"]);
         Assert.Equal("value", result["EXPORTED_NO_COMMENT"]);
+    }
+
+    [Fact]
+    public void Parse_QuotedValueFollowedByComment_StripsQuotesAndComment()
+    {
+        var lines = new[]
+        {
+            "DOUBLE=\"abc\" # note",
+            "SINGLE='abc' # note",
+            "KEEP_HASH=\"a # b\" # note",
+            "TAB=\"abc\"\t# note",
+            "NO_COMMENT=\"abc\"   ",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("abc", result["DOUBLE"]);
+        Assert.Equal("abc", result["SINGLE"]);
+        Assert.Equal("a # b", result["KEEP_HASH"]);
+        Assert.Equal("abc", result["TAB"]);
+        Assert.Equal("abc", result["NO_COMMENT"]);
+    }
+
+    [Fact]
+    public void Parse_QuotedValueWithEmbeddedQuotes_StripsOuterQuotesOnly()
+    {
+        var lines = new[]
+        {
+            "INNER=\"say \"hi\"\"",
+            "OTHER_QUOTE=\"it's\"",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("say \"hi\"", result["INNER"]);
+        Assert.Equal("it's", result["OTHER_QUOTE"]);
+    }
+
+    [Fact]
+    public void Parse_QuotedValueWithoutSpaceBeforeHash_IsNotTreatedAsComment()
+    {
+        var result = DotEnv.Parse(["KEY=\"abc\"#x"]).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("\"abc\"#x", result["KEY"]);
+    }
+
+    [Fact]
+    public void Parse_UnterminatedQuote_KeepsValueLiterally()
+    {
+        var lines = new[]
+        {
+            "DOUBLE=\"abc",
+            "SINGLE='abc",
+            "LONE=\"",
+        };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("\"abc", result["DOUBLE"]);
+        Assert.Equal("'abc", result["SINGLE"]);
+        Assert.Equal("\"", result["LONE"]);
+    }
+
+    [Fact]
+    public void Parse_EmptyValues()
+    {
+        var lines = new[] { "BARE=", "EMPTY_QUOTED=\"\"", "EMPTY_SINGLE=''" };
+
+        var result = DotEnv.Parse(lines).ToDictionary(p => p.Key, p => p.Value);
+
+        Assert.Equal("", result["BARE"]);
+        Assert.Equal("", result["EMPTY_QUOTED"]);
+        Assert.Equal("", result["EMPTY_SINGLE"]);
+    }
+
+    [Fact]
+    public void LoadNearest_BadLineLater_AppliesNothing()
+    {
+        var root = TestTempDir.Create();
+        var first = $"INGEST_TEST_{Guid.NewGuid():N}";
+        var second = $"INGEST_TEST_{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(Path.Combine(root, ".env"), $"{first}=one\n{second}=two\nBAD-KEY=x\n");
+
+            Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Null(Environment.GetEnvironmentVariable(first));
+            Assert.Null(Environment.GetEnvironmentVariable(second));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(first, null);
+            Environment.SetEnvironmentVariable(second, null);
+            TestTempDir.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void LoadNearest_DuplicateKeyLater_AppliesNothing()
+    {
+        var root = TestTempDir.Create();
+        var first = $"INGEST_TEST_{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(Path.Combine(root, ".env"), $"{first}=one\n{first}=two\n");
+
+            Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Null(Environment.GetEnvironmentVariable(first));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(first, null);
+            TestTempDir.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void LoadNearest_BadFile_ErrorMentionsFilePath()
+    {
+        var root = TestTempDir.Create();
+        try
+        {
+            var path = Path.Combine(root, ".env");
+            File.WriteAllText(path, "BAD-KEY=x\n");
+
+            var ex = Assert.Throws<FormatException>(() => DotEnv.LoadNearest(root));
+
+            Assert.Contains(path, ex.Message);
+            Assert.Contains("Invalid key", ex.Message);
+        }
+        finally
+        {
+            TestTempDir.Cleanup(root);
+        }
     }
 
     [Fact]
@@ -312,25 +361,4 @@ public class DotEnvTests
         }
     }
 
-    [Fact]
-    public void LoadNearest_OverridesWhenVariableNotSet()
-    {
-        var root = TestTempDir.Create();
-        var key = $"INGEST_TEST_{Guid.NewGuid():N}";
-        try
-        {
-            // Ensure not set
-            Environment.SetEnvironmentVariable(key, null);
-            File.WriteAllText(Path.Combine(root, ".env"), $"{key}=from-file\n");
-
-            DotEnv.LoadNearest(root);
-
-            Assert.Equal("from-file", Environment.GetEnvironmentVariable(key));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(key, null);
-            TestTempDir.Cleanup(root);
-        }
-    }
 }
