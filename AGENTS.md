@@ -17,7 +17,9 @@ dotnet run --project tools/ingest -- --data data --force     # re-embed everythi
 dotnet test tests/ingest.tests/ingest.tests.csproj                    # ingest tool tests
 dotnet test tests/ingest.tests/ingest.tests.csproj --filter "ValidateTests"  # specific class
 dotnet test tests/api.tests/api.tests.csproj                          # API + ingest/API contract tests
-dotnet test PersonalSite.slnx                                         # everything
+dotnet test PersonalSite.slnx                                         # everything (.NET)
+(cd web && npm test)                                                  # web app tests (Node 20.19+ or 22.12+)
+(cd web && npm run build)                                             # web type-check + production build
 ```
 
 Options: `--data`, `--out`, `--endpoint`, `--deployment`, `--dry-run`, `--force`, `--check`, `-v`/`--verbose`, `-h`/`--help`. `--check` is read-only and cannot be combined with `--dry-run` or `--force`. Each flag may appear once. A flag that takes a value (`--data`, `--out`, `--endpoint`, `--deployment`) must be followed by one; stray arguments, unknown, malformed and duplicate flags are errors (exit code 1, all problems listed).
@@ -44,7 +46,12 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs`: unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
   - `ApiHttpTests.cs`: the whole API over HTTP, in-process (`WebApplicationFactory<Program>` via `Helpers/ApiFactory.cs`; test-only package `Microsoft.AspNetCore.Mvc.Testing`). Only the two Azure clients are fakes. Covers `/health`, the exact Server-Sent Events format that `web/src/chat/streamChat.ts` parses (`sources`, `delta`, `done`, `error`), 400 and 502 mapping with no detail leaked, the rate limit (10 requests per minute), CORS, and the startup refusals (deployment mismatch, missing index). Each test builds its own factory, so rate-limit counters and settings never leak between tests. `Program.cs` also loads the nearest `.env`, but the factory's settings take priority, so the tests do not depend on it.
   - If you change the SSE wire format, update `ApiHttpTests` and `web/src/chat/streamChat.ts` together.
-  - The web app (`web/`) has no test runner yet.
+- `web/src/**/*.test.ts(x)`: Vitest unit tests for the web app (the only added dev dependency is `vitest`; components are rendered with `react-dom/server`, so no DOM library is needed).
+  - `chat/streamChat.test.ts`: the request, event delivery, chunk splitting (including multi-byte characters), the error event, HTTP status mapping to visitor-safe messages, network failure and cancellation.
+  - `chat/streamChat.contract.test.ts`: parses `tests/shared/chat-stream.sample.txt` whole, one byte at a time and cut at every position.
+  - `cv/cv.test.ts`: structural sanity of the CV data.
+- `tests/shared/chat-stream.sample.txt`: the exact bytes the API sends for a fixed question. `ApiHttpTests` asserts the API produces it byte for byte and the web contract test asserts the client understands it, so the wire format cannot change on one side only. It is marked `-text` in `.gitattributes`: never let line endings be converted.
+- The web app needs Node `^20.19 || >=22.12` (Vite 7; see `engines` in `web/package.json`). `web/.nvmrc` pins `20.20.2` (`nvm use` in `web/`) and `web/.npmrc` sets `engine-strict=true`, so `npm install`/`npm ci` refuse to run on an older Node instead of failing later with confusing module errors.
 - `tests/shared/IndexContract.cs`: the JSON keys of `index.json` (`RootKeys`, `ChunkKeys`). Compiled into both test projects, so changing the shape on either side without the other, or without updating this file, fails a test.
 
 Testing conventions: tests must not depend on or change process-wide state. Inject environment lookups (`Options.Parse(args, getEnv)`) and `TextWriter`s instead of using `Environment.SetEnvironmentVariable` on real variables or `Console.SetOut`. The one exception is `DotEnvTests`, which uses unique random variable names.
@@ -67,6 +74,7 @@ Output: `data/index.json` (committed; regenerate after editing chunks)
 
 GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are needed or available):
 - `build-and-test`: restore, build (Release) and test `ingest.tests` and `api.tests`.
+- `web`: Node 22, `npm ci`, `npm test`, then `npm run build` (type-checks the app and the tests, then builds).
 - `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index.
 - Runs on push/PR to main, uses .NET 10 on ubuntu-24.04
 
@@ -97,5 +105,5 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 
 ## Before finishing
 
-Run `dotnet build`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
+Run `dotnet build`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you touched `web/`, also run `npm test` and `npm run build` there. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
 If `title`, `text`, `tags`, `related`, `org`, `period`, `source` or `type` of any chunk changed, or a chunk file was renamed, added or removed, re-run ingest and commit `data/index.json` in the same commit. `--check` (and CI) fails until you do. Only chunks whose title or text changed are re-embedded, so metadata-only edits cost no Azure calls but still need the regenerated index.

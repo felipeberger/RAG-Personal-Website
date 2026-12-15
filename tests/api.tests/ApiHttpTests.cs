@@ -80,6 +80,20 @@ public class ApiHttpTests
     }
 
     [Fact]
+    public async Task Chat_ResponseIsByteForByteTheSharedWireFormatSample()
+    {
+        // tests/shared/chat-stream.sample.txt is also parsed by the web app's tests (web/src/chat/streamChat.contract.test.ts).
+        // If this fails because the format changed on purpose, update the sample, streamChat.ts and the web tests together.
+        using var index = NewIndex();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("Hel", "lo\n\nworld", " – café"));
+
+        var body = await (await api.CreateClient().PostAsJsonAsync("/api/chat", Ask())).Content.ReadAsStringAsync();
+
+        var sample = await File.ReadAllTextAsync(RepoPaths.Combine("tests", "shared", "chat-stream.sample.txt"));
+        Assert.Equal(sample, body);
+    }
+
+    [Fact]
     public async Task Chat_AnswersFromTheRetrievedContext_AndTheUsersQuestion()
     {
         using var index = NewIndex();
