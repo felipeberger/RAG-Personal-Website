@@ -2,6 +2,8 @@
 
 C# console tool that turns the chunk files in `data/` into `data/index.json`: it validates chunks, embeds `title + "\n" + text` with Azure OpenAI, and writes the index.
 
+Reusable task skills for any agent (e.g. `grilling`, triggered by "grill me") are in [`SKILLS.md`](SKILLS.md) at the repo root. Read it when a request matches a skill's triggers.
+
 ## Commands
 
 ```bash
