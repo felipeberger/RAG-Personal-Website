@@ -46,11 +46,12 @@ Your account needs the **Cognitive Services OpenAI User** role on the Azure Open
 ```bash
 # From the repo root
 dotnet run --project tools/ingest -- --dry-run     # validate only, no Azure calls
+dotnet run --project tools/ingest -- --check       # is data/index.json up to date? no Azure calls, exit 1 if stale
 dotnet run --project tools/ingest                  # embed and write data/index.json
 dotnet run --project tools/ingest -- --force       # re-embed everything
 ```
 
-Options: `--data <dir>`, `--out <file>`, `--endpoint <url>`, `--deployment <name>`, `--dry-run`, `--force`.
+Options: `--data <dir>`, `--out <file>`, `--endpoint <url>`, `--deployment <name>`, `--dry-run`, `--force`, `--check`, `-v`/`--verbose`, `-h`/`--help`.
 
 ## What it does
 

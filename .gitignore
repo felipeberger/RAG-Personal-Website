@@ -8,6 +8,9 @@ data/index.json.tmp
 
 .env
 
+# Local agent skills (grill-me, grilling)
+.claude/
+
 # Package installation files
 *.deb
 *.rpm
