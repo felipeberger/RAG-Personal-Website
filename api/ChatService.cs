@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.AI;
 
 internal sealed record ChatTurn(string Role, string Content);
@@ -58,7 +59,7 @@ internal sealed class ChatService(
         var query = BuildQuery(turns);
         var embeddings = await embedder.GenerateAsync([query], cancellationToken: ct);
         var hits = store.Search(embeddings[0].Vector, TopK);
-        return Expand(hits.Select(h => h.Chunk).ToList());
+        return Expand([.. hits.Select(h => h.Chunk)]);
     }
 
     public IAsyncEnumerable<ChatResponseUpdate> StreamAnswerAsync(
@@ -105,7 +106,7 @@ internal sealed class ChatService(
         var sb = new System.Text.StringBuilder(SystemPrompt);
         sb.Append("\n\n<context>\n");
         foreach (var c in context)
-            sb.Append($"[{c.Id}] {c.Title}\n{c.Text}\n\n");
+            sb.Append(CultureInfo.InvariantCulture, $"[{c.Id}] {c.Title}\n{c.Text}\n\n");
         sb.Append("</context>");
         return sb.ToString();
     }

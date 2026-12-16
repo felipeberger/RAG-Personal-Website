@@ -86,7 +86,7 @@ app.MapPost("/api/chat", async (
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Retrieval failed");
+            log.RetrievalFailed(ex);
             return Results.Json(new { error = "The assistant is unavailable right now." },
                 statusCode: StatusCodes.Status502BadGateway);
         }
@@ -113,7 +113,7 @@ app.MapPost("/api/chat", async (
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Streaming failed");
+            log.StreamingFailed(ex);
             await WriteEvent(res, "error", "The assistant hit a problem. Please try again.", CancellationToken.None);
         }
 
@@ -137,6 +137,20 @@ static string ResolveIndexPath(string configured)
     if (Path.IsPathRooted(configured) || File.Exists(configured)) return configured;
     var besideBinary = Path.Combine(AppContext.BaseDirectory, configured);
     return File.Exists(besideBinary) ? besideBinary : configured; // let the store report the missing file
+}
+
+// Cached log delegates (CA1848): no per-call formatting or allocation when the level is off.
+internal static class ChatLog
+{
+    private static readonly Action<ILogger, Exception?> RetrievalFailedMessage =
+        LoggerMessage.Define(LogLevel.Error, new EventId(1, nameof(RetrievalFailed)), "Retrieval failed");
+
+    private static readonly Action<ILogger, Exception?> StreamingFailedMessage =
+        LoggerMessage.Define(LogLevel.Error, new EventId(2, nameof(StreamingFailed)), "Streaming failed");
+
+    public static void RetrievalFailed(this ILogger log, Exception ex) => RetrievalFailedMessage(log, ex);
+
+    public static void StreamingFailed(this ILogger log, Exception ex) => StreamingFailedMessage(log, ex);
 }
 
 internal sealed class AiSettings

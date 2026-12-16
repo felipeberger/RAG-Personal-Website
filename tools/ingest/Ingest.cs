@@ -133,7 +133,7 @@ internal static class Program
         var deployment = opts.Deployment!;
 
         // 3. Work out what actually needs embedding.
-        var existing = opts.Force ? new Dictionary<string, IndexedChunk>() : LoadExisting(opts.OutPath, stdout);
+        var existing = opts.Force ? [] : LoadExisting(opts.OutPath, stdout);
         var (indexed, pending) = Plan(chunks, existing, opts.Endpoint!, deployment);
 
         stdout.WriteLine($"{indexed.Count} unchanged (reused), {pending.Count} to embed.");
@@ -367,7 +367,7 @@ internal static class Program
             try
             {
                 var items = JsonSerializer.Deserialize<List<RawChunk>>(File.ReadAllText(file), JsonIn)
-                            ?? new List<RawChunk>();
+                            ?? [];
 
                 foreach (var r in items)
                 {
@@ -384,8 +384,8 @@ internal static class Program
                         Org: r.Org,
                         Period: r.Period,
                         Source: r.Source ?? Path.GetFileNameWithoutExtension(file),
-                        Tags: r.Tags ?? Array.Empty<string>(),
-                        Related: r.Related ?? Array.Empty<string>(),
+                        Tags: r.Tags ?? [],
+                        Related: r.Related ?? [],
                         File: name));
                 }
             }
@@ -443,12 +443,12 @@ internal static class Program
     /// </summary>
     internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextWriter? log = null)
     {
-        if (!File.Exists(path)) return new Dictionary<string, IndexedChunk>();
+        if (!File.Exists(path)) return [];
 
         try
         {
             var index = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(path), JsonIn);
-            if (index?.Chunks is null) return new Dictionary<string, IndexedChunk>();
+            if (index?.Chunks is null) return [];
 
             // A null entry means the file is damaged; treat it like any other unreadable index.
             if (index.Chunks.Any(c => c is null)) throw new JsonException("the chunk list contains a null entry");
@@ -458,7 +458,7 @@ internal static class Program
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             (log ?? Console.Out).WriteLine($"warning: could not read the existing index ({ex.Message}); re-embedding everything.");
-            return new Dictionary<string, IndexedChunk>();
+            return [];
         }
     }
 
@@ -599,39 +599,31 @@ internal static class Program
     /// </summary>
     internal static string[]? DescribeAzureFailure(Exception ex)
     {
-        switch (ex)
+        return ex switch
         {
             // With the default retry policy, a network failure surfaces as "Retry failed after N tries"
             // wrapping one ClientResultException per attempt. Report the first recognisable cause.
-            case AggregateException agg:
-                return agg.Flatten().InnerExceptions
-                    .Select(DescribeAzureFailure)
-                    .FirstOrDefault(d => d is not null);
+            AggregateException agg => agg.Flatten().InnerExceptions
+                .Select(DescribeAzureFailure)
+                .FirstOrDefault(d => d is not null),
 
-            case AuthenticationFailedException:
-                return
-                [
-                    $"Azure sign-in failed: {ex.Message}",
-                    "Run `az login`, and make sure your account has the " +
-                    "'Cognitive Services OpenAI User' role on the Azure OpenAI resource."
-                ];
+            AuthenticationFailedException =>
+            [
+                $"Azure sign-in failed: {ex.Message}",
+                "Run `az login`, and make sure your account has the " +
+                "'Cognitive Services OpenAI User' role on the Azure OpenAI resource."
+            ],
 
-            case ClientResultException { Status: 0 } or HttpRequestException:
-                return
-                [
-                    $"Could not reach Azure OpenAI: {ex.InnerException?.Message ?? ex.Message}",
-                    "Check the endpoint URL and your network connection."
-                ];
+            ClientResultException { Status: 0 } or HttpRequestException =>
+            [
+                $"Could not reach Azure OpenAI: {ex.InnerException?.Message ?? ex.Message}",
+                "Check the endpoint URL and your network connection."
+            ],
 
-            case ClientResultException cre:
-                return RequestFailed(cre.Status, cre.Message);
-
-            case RequestFailedException rfe:
-                return RequestFailed(rfe.Status, rfe.Message);
-
-            default:
-                return null;
-        }
+            ClientResultException cre => RequestFailed(cre.Status, cre.Message),
+            RequestFailedException rfe => RequestFailed(rfe.Status, rfe.Message),
+            _ => null
+        };
 
         static string[] RequestFailed(int status, string message) =>
         [
@@ -789,7 +781,7 @@ internal sealed record Options(
     private static bool IsValidFlag(string flag)
     {
         if (string.IsNullOrWhiteSpace(flag)) return false;
-        if (!flag.StartsWith("-", StringComparison.Ordinal)) return false;
+        if (!flag.StartsWith('-')) return false;
 
         // After leading - or --, only alphanumeric, hyphen, underscore allowed
         var body = flag.TrimStart('-');

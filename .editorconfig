@@ -1,0 +1,61 @@
+# EditorConfig: https://editorconfig.org
+# Read by the C# compiler and `dotnet format`, so it applies in the build and in CI too.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,csproj,props,targets,slnx,xml,ts,tsx,css,html}]
+indent_size = 2
+
+# Two trailing spaces are a line break in Markdown.
+[*.md]
+trim_trailing_whitespace = false
+
+# Byte-exact files: never reformat (see .gitattributes).
+[tests/shared/*.sample.txt]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
+[data/index.json]
+insert_final_newline = unset
+indent_size = unset
+
+# ---------- C# ----------
+
+[*.cs]
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+
+# Style preferences are suggestions (shown in the editor, never failing a build).
+csharp_style_namespace_declarations = file_scoped:suggestion
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_qualification_for_event = false:suggestion
+csharp_style_prefer_primary_constructors = true:suggestion
+
+# Code-quality analyzers come from <AnalysisLevel> in Directory.Build.props; tune single rules here,
+# with a reason. CI turns remaining CA warnings into errors (see ci.yml).
+
+# ---------- Tests ----------
+
+[tests/**/*.cs]
+# Tests are named Method_Scenario_Expectation on purpose.
+dotnet_diagnostic.CA1707.severity = none
+# Test namespaces are short names (IngestTests, ApiTests), not the folder path.
+dotnet_diagnostic.IDE0130.severity = none

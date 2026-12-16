@@ -64,11 +64,13 @@ internal sealed class KnowledgeStore
                 $"Query vector has {query.Length} dimensions but the index has {_index.Dimensions}. " +
                 "Embed with the same deployment the index was built with.");
 
-        return _index.Chunks
-            .Select(c => (Chunk: c, Score: TensorPrimitives.CosineSimilarity(query.Span, c.Vector)))
-            .OrderByDescending(x => x.Score)
-            .Take(top)
-            .ToList();
+        return
+        [
+            .. _index.Chunks
+                .Select(c => (Chunk: c, Score: TensorPrimitives.CosineSimilarity(query.Span, c.Vector)))
+                .OrderByDescending(x => x.Score)
+                .Take(top)
+        ];
     }
 
     public IEnumerable<IndexedChunk> Related(IndexedChunk chunk) =>
