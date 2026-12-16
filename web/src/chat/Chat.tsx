@@ -3,6 +3,7 @@ import CvView from '../cv/CvView';
 import { ChatError, streamChat, type ChatTurn } from './streamChat';
 import { downloadCvPdf } from '../cv/CvPdf';
 import MessageContent from './MessageContent';
+import { classifyCvRequest } from './cvRequests';
 
 const DEFAULT_PROMPT = "Show me Felipe's CV";
 const MAX_INPUT = 600; // matches the API's limit for visitor messages
@@ -23,23 +24,6 @@ const CV_DEBOUNCE_MS = 600; // brief pause before showing CV so it feels natural
 
 interface UiMessage extends ChatTurn {
   cv?: boolean; // render the CV under this assistant message
-}
-
-/** Short "show me the CV" requests are answered locally with the rendered CV, no API call. */
-function isCvRequest(q: string): boolean {
-  const words = q.trim().split(/\s+/).length;
-  return words <= 8 && /(^|\W)(cv|resume|résumé)(\W|$)/i.test(q);
-}
-
-/** Detect "download/save/export/send/give/email/share CV" requests. */
-function isDownloadCvRequest(q: string): boolean {
-  const words = q.trim().split(/\s+/).length;
-  if (words > 8) return false;
-  // Download verbs + "give/send/email/share me" patterns
-  const hasDownloadVerb = /(^|\W)(download|save|export|get)(\W|$)/i.test(q);
-  const hasGivePattern = /(^|\W)(give|send|email|share)\s+(me|us)\b/i.test(q);
-  const hasCvKeyword = /(cv|resume|résumé)/i.test(q);
-  return hasCvKeyword && (hasDownloadVerb || hasGivePattern);
 }
 
 export default function Chat() {
@@ -93,7 +77,10 @@ export default function Chat() {
     setInput('');
     const asked: UiMessage = { role: 'user', content: question };
 
-    if (isDownloadCvRequest(question)) {
+    // Requests to see or download the CV are answered locally, without calling the assistant (see cvRequests.ts).
+    const cvRequest = classifyCvRequest(question);
+
+    if (cvRequest === 'download') {
       setMessages((prev) => [...prev, asked, { role: 'assistant', content: 'Preparing your CV download...' }]);
       try {
         await downloadCvPdf();
@@ -104,7 +91,7 @@ export default function Chat() {
       return;
     }
 
-    if (isCvRequest(question)) {
+    if (cvRequest === 'show') {
       // Show "thinking" briefly, then show formatted CV
       setMessages((prev) => [...prev, asked, { role: 'assistant', content: '' }]);
       cvDebounceRef.current = setTimeout(() => {
