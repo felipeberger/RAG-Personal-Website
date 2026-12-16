@@ -11,6 +11,8 @@ namespace ApiTests;
 /// </summary>
 public class IndexContractTests
 {
+    private static readonly JsonSerializerOptions Camel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
     // ---------- Locating the committed files ----------
 
     private static string RepoRoot() => RepoPaths.Root();
@@ -98,9 +100,7 @@ public class IndexContractTests
     {
         var chunk = new IndexedChunk("id", "type", "title", "text", null, null, "source", [], [], "file.json", "hash", [1f]);
         var index = new IndexFile("deployment", 1, DateTime.UtcNow, [chunk]);
-        var camel = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(index, camel));
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(index, Camel));
 
         Assert.Equal(IndexContract.RootKeys, doc.RootElement.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(IndexContract.ChunkKeys,

@@ -12,7 +12,7 @@ public class CheckIndexTests
         Program.Build(c, "hash", vector ?? new float[Dims]);
 
     private static IndexFile IndexOf(IEnumerable<IndexedChunk> entries, string deployment = "dep", int dims = Dims) =>
-        new(deployment, dims, DateTime.UtcNow, entries.ToList());
+        new(deployment, dims, DateTime.UtcNow, [.. entries]);
 
     private static (List<Chunk> Chunks, IndexFile Index) InSync(params string[] ids)
     {
@@ -252,9 +252,9 @@ public class CheckIndexTests
         var problems = Program.CheckIndex(chunks, index);
 
         Assert.Equal(3, problems.Count);
-        Assert.Contains(problems, p => p.StartsWith("a: changed"));
+        Assert.Contains(problems, p => p.StartsWith("a: changed", StringComparison.Ordinal));
         Assert.Contains(problems, p => p == "d: missing from the index");
-        Assert.Contains(problems, p => p.StartsWith("c: in the index but no longer"));
+        Assert.Contains(problems, p => p.StartsWith("c: in the index but no longer", StringComparison.Ordinal));
     }
 }
 
@@ -495,7 +495,7 @@ public class CheckModeTests
         var specs = Enumerable.Range(0, 25).Select(i => new Spec($"id-{i:D2}")).ToArray();
         h.Write("a.json", specs);
         await h.RunAsync();
-        h.Write("a.json", specs.Select(s => s with { Title = "changed" }).ToArray());
+        h.Write("a.json", [.. specs.Select(s => s with { Title = "changed" })]);
 
         var (exit, _, stderr) = await h.RunAsync(opts: h.Opts(check: true));
 

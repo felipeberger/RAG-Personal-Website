@@ -51,7 +51,7 @@ internal sealed class FakeAzureServer : IDisposable
 
     public IReadOnlyList<RecordedRequest> Requests
     {
-        get { lock (_gate) return _requests.ToList(); }
+        get { lock (_gate) return [.. _requests]; }
     }
 
     /// <summary>A port nothing is listening on, to simulate an unreachable endpoint.</summary>
@@ -121,14 +121,14 @@ internal sealed class FakeAzureServer : IDisposable
         }
     }
 
-    private static IReadOnlyList<string> ParseInputs(string body)
+    private static List<string> ParseInputs(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             if (!doc.RootElement.TryGetProperty("input", out var input)) return [];
             return input.ValueKind == JsonValueKind.Array
-                ? input.EnumerateArray().Select(e => e.GetString() ?? "").ToList()
+                ? [.. input.EnumerateArray().Select(e => e.GetString() ?? "")]
                 : [input.GetString() ?? ""];
         }
         catch (JsonException)

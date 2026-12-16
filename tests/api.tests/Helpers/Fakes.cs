@@ -15,7 +15,7 @@ internal sealed class TempIndex : IDisposable
     public TempIndex(int dimensions, params IndexedChunk[] chunks)
     {
         File.WriteAllText(Path, JsonSerializer.Serialize(
-            new IndexFile("test-deployment", dimensions, DateTime.UtcNow, chunks.ToList()), Camel));
+            new IndexFile("test-deployment", dimensions, DateTime.UtcNow, [.. chunks]), Camel));
         try
         {
             Store = new KnowledgeStore(Path);
@@ -32,11 +32,10 @@ internal sealed class TempIndex : IDisposable
 
     /// <summary>Chunks "c0".."c{n-1}" with 2-d vectors at increasing angles, so similarity to [1,0] strictly decreases.</summary>
     public static IndexedChunk[] Fan(int count, Func<int, string[]>? related = null) =>
-        Enumerable.Range(0, count)
+        [.. Enumerable.Range(0, count)
             .Select(i => Chunk($"c{i}",
                 [(float)Math.Cos(i * 0.1), (float)Math.Sin(i * 0.1)],
-                related?.Invoke(i) ?? []))
-            .ToArray();
+                related?.Invoke(i) ?? []))];
 
     public void Dispose()
     {
@@ -89,7 +88,7 @@ internal sealed class FakeChatClient(params string[] fragments) : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        Messages = messages.ToList();
+        Messages = [.. messages];
         Options = options;
         Token = cancellationToken;
         foreach (var fragment in fragments)

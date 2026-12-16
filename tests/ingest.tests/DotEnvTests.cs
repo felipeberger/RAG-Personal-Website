@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Xunit;
 using IngestTests.Helpers;
+using Xunit;
 
 namespace IngestTests;
 

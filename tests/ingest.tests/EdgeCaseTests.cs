@@ -11,7 +11,7 @@ public class ValidateEdgeCaseTests
     {
         var errors = new List<string>();
         var warnings = new List<string>();
-        Program.Validate(chunks.ToList(), errors, warnings);
+        Program.Validate([.. chunks], errors, warnings);
         return (errors, warnings);
     }
 

@@ -224,13 +224,12 @@ public class BuildEdgeCaseTests
 public class EmbedAsyncTests
 {
     private static List<PendingChunk> Pending(int count) =>
-        Enumerable.Range(0, count)
+        [.. Enumerable.Range(0, count)
             .Select(i =>
             {
                 var c = ChunkFactory.Valid($"id-{i:D3}") with { Title = $"T{i}" };
                 return new PendingChunk(c, Program.EmbedInput(c), $"hash-{i}");
-            })
-            .ToList();
+            })];
 
     [Fact]
     public async Task NothingPending_MakesNoCalls()
@@ -255,7 +254,7 @@ public class EmbedAsyncTests
     {
         var embedder = new FakeEmbedder();
 
-        await Program.EmbedAsync(embedder, Pending(count), new Dictionary<string, IndexedChunk>());
+        await Program.EmbedAsync(embedder, Pending(count), []);
 
         Assert.Equal(expectedBatches, embedder.Batches.Select(b => b.Count));
     }
@@ -265,7 +264,7 @@ public class EmbedAsyncTests
     {
         var calls = new List<(int Done, int Total)>();
 
-        await Program.EmbedAsync(new FakeEmbedder(), Pending(20), new Dictionary<string, IndexedChunk>(),
+        await Program.EmbedAsync(new FakeEmbedder(), Pending(20), [],
             (done, total) => calls.Add((done, total)));
 
         Assert.Equal([(16, 20), (20, 20)], calls);
@@ -307,7 +306,7 @@ public class EmbedAsyncTests
         var embedder = new FakeEmbedder(returnCount: returned);
 
         var ex = await Assert.ThrowsAsync<EmbeddingResponseException>(() =>
-            Program.EmbedAsync(embedder, Pending(requested), new Dictionary<string, IndexedChunk>()));
+            Program.EmbedAsync(embedder, Pending(requested), []));
 
         Assert.Contains($"Expected {requested} embeddings but received {returned}", ex.Message);
     }
@@ -332,7 +331,7 @@ public class EmbedAsyncTests
         var embedder = new FakeEmbedder(throws: cause);
 
         var ex = await Assert.ThrowsAsync<EmbeddingResponseException>(() =>
-            Program.EmbedAsync(embedder, Pending(1), new Dictionary<string, IndexedChunk>()));
+            Program.EmbedAsync(embedder, Pending(1), []));
 
         Assert.Contains("could not be parsed", ex.Message);
         Assert.Same(cause, ex.InnerException);
@@ -344,7 +343,7 @@ public class EmbedAsyncTests
         var embedder = new FakeEmbedder(throws: new InvalidOperationException("boom"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Program.EmbedAsync(embedder, Pending(1), new Dictionary<string, IndexedChunk>()));
+            Program.EmbedAsync(embedder, Pending(1), []));
     }
 }
 

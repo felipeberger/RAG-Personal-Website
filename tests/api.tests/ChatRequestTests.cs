@@ -7,7 +7,7 @@ public class ChatRequestTests
     private static ChatTurn User(string content = "What did he build?") => new("user", content);
     private static ChatTurn Assistant(string content = "He built things.") => new("assistant", content);
 
-    private static string? Validate(params ChatTurn[] turns) => new ChatRequest(turns.ToList()).Validate();
+    private static string? Validate(params ChatTurn[] turns) => new ChatRequest([.. turns]).Validate();
 
     // ---------- Accepted ----------
 

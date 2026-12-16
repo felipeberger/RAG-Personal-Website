@@ -124,8 +124,10 @@ public class ExpandTests
 {
     private static ChatService ServiceFor(TempIndex index) => new(index.Store, null!, null!);
 
-    private static IReadOnlyList<IndexedChunk> Hits(TempIndex index, params string[] ids) =>
-        ids.Select(id => index.Store.Search(new[] { 1f, 0f }, index.Store.Count).Single(h => h.Chunk.Id == id).Chunk).ToList();
+    private static readonly float[] UnitX = [1f, 0f];
+
+    private static List<IndexedChunk> Hits(TempIndex index, params string[] ids) =>
+        [.. ids.Select(id => index.Store.Search(UnitX, index.Store.Count).Single(h => h.Chunk.Id == id).Chunk)];
 
     [Fact]
     public void NoRelatedLinks_ReturnsTheHitsUnchanged()

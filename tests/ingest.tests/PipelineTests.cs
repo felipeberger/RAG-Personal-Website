@@ -453,7 +453,7 @@ public class RunAsyncTests
     public async Task Batching_SendsAtMost16InputsPerCall()
     {
         using var h = new Harness();
-        h.Write("a.json", Enumerable.Range(0, 40).Select(i => new Spec($"id-{i:D2}", $"T{i}")).ToArray());
+        h.Write("a.json", [.. Enumerable.Range(0, 40).Select(i => new Spec($"id-{i:D2}", $"T{i}"))]);
         var embedder = new FakeEmbedder();
 
         var (exit, stdout, _) = await h.RunAsync(embedder);

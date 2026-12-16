@@ -59,8 +59,8 @@ internal static class Sse
             var data = new List<string>();
             foreach (var line in block.Split('\n'))
             {
-                if (line.StartsWith("event:")) name = line[6..].Trim();
-                else if (line.StartsWith("data:")) data.Add(line[5..].TrimStart());
+                if (line.StartsWith("event:", StringComparison.Ordinal)) name = line[6..].Trim();
+                else if (line.StartsWith("data:", StringComparison.Ordinal)) data.Add(line[5..].TrimStart());
             }
             if (data.Count > 0) events.Add(new Event(name, string.Join("\n", data)));
         }
