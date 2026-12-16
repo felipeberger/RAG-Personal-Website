@@ -22,7 +22,7 @@ dotnet test tests/api.tests/api.tests.csproj                          # API + in
 dotnet test PersonalSite.slnx                                         # everything (.NET)
 (cd web && npm test)                                                  # web app tests (Node 20.19+ or 22.12+)
 (cd web && npm run build)                                             # web type-check + production build
-dotnet format whitespace PersonalSite.slnx --verify-no-changes        # formatting check (CI runs it); drop the flag to fix
+dotnet format PersonalSite.slnx --verify-no-changes                   # whitespace, style and analyzer check (CI runs it); drop the flag to fix
 ```
 
 Options: `--data`, `--out`, `--endpoint`, `--deployment`, `--dry-run`, `--force`, `--check`, `-v`/`--verbose`, `-h`/`--help`. `--check` is read-only and cannot be combined with `--dry-run` or `--force`. `-v`/`--verbose` prints one line per chunk (`reuse <id> (<8 hex of hash>)` or `embed <id> (...)`) so you can see why a run costs money. Each flag may appear once. A flag that takes a value (`--data`, `--out`, `--endpoint`, `--deployment`) must be followed by one; stray arguments, unknown, malformed and duplicate flags are errors (exit code 1, all problems listed).
@@ -77,7 +77,7 @@ Output: `data/index.json` (committed; regenerate after editing chunks)
 ## CI
 
 GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are needed or available):
-- `build-and-test`: restore, check formatting (`dotnet format whitespace PersonalSite.slnx --verify-no-changes`; no `.editorconfig`, so it checks the defaults), build (Release) and test `ingest.tests` and `api.tests`.
+- `build-and-test`: restore, check formatting (`dotnet format PersonalSite.slnx --verify-no-changes`, driven by `.editorconfig`), build (Release, with code-analysis warnings as errors via `-p:CodeAnalysisTreatWarningsAsErrors=true`) and test `ingest.tests` and `api.tests`.
 - `web`: Node 22, `npm ci`, `npm test`, then `npm run build` (type-checks the app and the tests, then builds).
 - `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index. CI runs `--check` with no endpoint or deployment configured, on purpose: it therefore does not verify the deployment name or the stored hashes. The deployment match is covered by `IndexContractTests.CommittedIndex_DeploymentMatchesTheApiDefaultConfiguration` (against `api/appsettings.json`, the single place the name lives). Locally, with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` set, `--check` also reports hashes that do not match them (for example after changing the endpoint).
 - Runs on push/PR to main, uses .NET 10 on ubuntu-24.04
@@ -99,6 +99,10 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 
 - Target the SDK version in the csproj; nullable reference types and implicit usings are on.
 - Keep it dependency-light. Do not add a CLI-parsing or DI framework for this tool.
+- Code style is enforced by `.editorconfig` plus the analyzers enabled in `Directory.Build.props` (`AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`). Local builds only warn; CI fails on any code-analysis (CA) warning, so the build should have none. Style (IDE) preferences are suggestions, not errors.
+  - Tune a single rule in `.editorconfig` with a comment saying why; do not disable rules in bulk. Two are off for `tests/**` on purpose: `CA1707` (tests are named `Method_Scenario_Expectation`) and `IDE0130` (test namespaces are short names such as `IngestTests`).
+  - Pass an explicit `StringComparison` to `StartsWith`/`EndsWith`/`IndexOf` (`CA1310`), an `IFormatProvider` for interpolated text appended to a `StringBuilder` (`CA1305`), and use cached `LoggerMessage` delegates in `api/` (`ChatLog` in `Program.cs`) instead of calling `LogError` directly (`CA1848`).
+  - `tests/shared/*.sample.txt` and `data/index.json` are excluded from formatting in `.editorconfig`: never let tools reformat them.
 - Never accept or log an API key. Use `DefaultAzureCredential` only.
 - Use the same JSON conventions as the API loader: camelCase keys on write, case-insensitive on read.
 
@@ -110,5 +114,5 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 
 ## Before finishing
 
-Run `dotnet build`, `dotnet format whitespace PersonalSite.slnx --verify-no-changes`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you touched `web/`, also run `npm test` and `npm run build` there. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
+Run `dotnet build`, `dotnet format PersonalSite.slnx --verify-no-changes`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you touched `web/`, also run `npm test` and `npm run build` there. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
 If `title`, `text`, `tags`, `related`, `org`, `period`, `source` or `type` of any chunk changed, or a chunk file was renamed, added or removed, re-run ingest and commit `data/index.json` in the same commit. `--check` (and CI) fails until you do. Only chunks whose title or text changed are re-embedded, so metadata-only edits cost no Azure calls but still need the regenerated index.

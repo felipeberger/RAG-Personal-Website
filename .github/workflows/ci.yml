@@ -28,19 +28,20 @@ jobs:
       - name: Restore API tests
         run: dotnet restore tests/api.tests/api.tests.csproj
 
-      # Whitespace only (no .editorconfig, so the defaults apply). Fix locally with
-      # `dotnet format whitespace PersonalSite.slnx`.
+      # Whitespace, style and analyzer fixes, as configured in .editorconfig. Fix locally with
+      # `dotnet format PersonalSite.slnx`.
       - name: Check formatting
-        run: dotnet format whitespace PersonalSite.slnx --verify-no-changes
+        run: dotnet format PersonalSite.slnx --verify-no-changes
 
+      # Code-analysis (CA) warnings fail the build here; locally they only warn.
       - name: Build ingest tool
-        run: dotnet build tools/ingest/Ingest.csproj --no-restore --configuration Release
+        run: dotnet build tools/ingest/Ingest.csproj --no-restore --configuration Release -p:CodeAnalysisTreatWarningsAsErrors=true
 
       - name: Build ingest tests
-        run: dotnet build tests/ingest.tests/ingest.tests.csproj --no-restore --configuration Release
+        run: dotnet build tests/ingest.tests/ingest.tests.csproj --no-restore --configuration Release -p:CodeAnalysisTreatWarningsAsErrors=true
 
       - name: Build API and API tests
-        run: dotnet build tests/api.tests/api.tests.csproj --no-restore --configuration Release
+        run: dotnet build tests/api.tests/api.tests.csproj --no-restore --configuration Release -p:CodeAnalysisTreatWarningsAsErrors=true
 
       - name: Test ingest
         run: dotnet test tests/ingest.tests/ingest.tests.csproj --no-build --configuration Release --verbosity normal
