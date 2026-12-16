@@ -458,7 +458,7 @@ public class ApiHttpTests
     public async Task Startup_RefusesAMissingIndexFile()
     {
         using var index = NewIndex();
-        var missing = new TempIndex(2); // a valid index we then delete, leaving a path to nothing
+        var missing = new TempIndex(2, TempIndex.Fan(1)); // a valid index we then delete, leaving a path to nothing
         missing.Dispose();
         await using var api = new ApiFactory(missing, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"));
 

@@ -47,12 +47,101 @@ public class KnowledgeStoreTests
         finally { File.Delete(path); }
     }
 
+    // ---------- Startup validation: a bad index fails at load with a message, not on every question ----------
+
     [Fact]
     public void DuplicateIds_AreRejectedAtLoad()
     {
         var chunk = TempIndex.Chunk("same", [1f, 0f]);
 
-        Assert.Throws<ArgumentException>(() => new TempIndex(2, chunk, chunk));
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2, chunk, chunk));
+
+        Assert.Contains("duplicate chunk id 'same'", ex.Message);
+    }
+
+    [Fact]
+    public void VectorOfTheWrongLength_IsRejectedAtLoad_NamingTheChunkAndTheFile()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            new TempIndex(2, TempIndex.Chunk("ok", [1f, 0f]), TempIndex.Chunk("bad", [1f, 0f, 0f])));
+
+        Assert.Contains("'bad'", ex.Message);
+        Assert.Contains("3 dimensions", ex.Message);
+        Assert.Contains("says 2", ex.Message);
+        Assert.Contains("api-test-", ex.Message); // the file path
+        Assert.DoesNotContain("'ok'", ex.Message);
+    }
+
+    [Fact]
+    public void EmptyVector_IsRejectedAtLoad()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2, TempIndex.Chunk("empty", [])));
+
+        Assert.Contains("'empty'", ex.Message);
+    }
+
+    [Fact]
+    public void IndexWithNoChunks_IsRejectedAtLoad()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2));
+
+        Assert.Contains("no chunks", ex.Message);
+    }
+
+    [Fact]
+    public void NullChunkList_IsRejectedAtLoad()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"embeddingDeployment":"d","dimensions":2,"createdUtc":"2024-01-01T00:00:00Z","chunks":null}""");
+
+            var ex = Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+
+            Assert.Contains("no chunks", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void NullChunkEntry_IsRejectedAtLoad()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"embeddingDeployment":"d","dimensions":2,"createdUtc":"2024-01-01T00:00:00Z","chunks":[null]}""");
+
+            Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void NonPositiveDimensions_AreRejectedAtLoad(int dimensions)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""
+                {"embeddingDeployment":"d","dimensions":{{dimensions}},"createdUtc":"2024-01-01T00:00:00Z","chunks":[
+                  {"id":"a","type":"t","title":"T","text":"B","source":"s","tags":[],"related":[],"file":"f","hash":"H","vector":[1,0]}]}
+                """);
+
+            var ex = Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+
+            Assert.Contains("dimensions", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void ValidIndex_StillLoads()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(3));
+
+        Assert.Equal(3, index.Store.Count);
     }
 
     [Fact]
@@ -126,14 +215,6 @@ public class KnowledgeStoreTests
     }
 
     [Fact]
-    public void Search_EmptyIndex_ReturnsNothing()
-    {
-        using var index = new TempIndex(2);
-
-        Assert.Empty(index.Store.Search(new[] { 1f, 0f }, 4));
-    }
-
-    [Fact]
     public void Search_EqualScores_KeepIndexOrder()
     {
         using var index = new TempIndex(2,
@@ -177,15 +258,6 @@ public class KnowledgeStoreTests
 
         Assert.Contains($"{length} dimensions but the index has 2", ex.Message);
         Assert.Contains("same deployment", ex.Message);
-    }
-
-    [Fact]
-    public void Search_ChunkWhoseVectorHasTheWrongLength_ThrowsRatherThanRankingGarbage()
-    {
-        // A corrupt index. ingest --check exists to catch this before it is deployed.
-        using var index = new TempIndex(2, TempIndex.Chunk("ok", [1f, 0f]), TempIndex.Chunk("bad", [1f, 0f, 0f]));
-
-        Assert.Throws<ArgumentException>(() => index.Store.Search(new[] { 1f, 0f }, 2));
     }
 
     // ---------- Related ----------

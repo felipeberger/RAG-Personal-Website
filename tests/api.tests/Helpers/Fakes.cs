@@ -16,7 +16,15 @@ internal sealed class TempIndex : IDisposable
     {
         File.WriteAllText(Path, JsonSerializer.Serialize(
             new IndexFile("test-deployment", dimensions, DateTime.UtcNow, chunks.ToList()), Camel));
-        Store = new KnowledgeStore(Path);
+        try
+        {
+            Store = new KnowledgeStore(Path);
+        }
+        catch
+        {
+            Dispose(); // the caller never gets the instance, so nothing else would delete the file
+            throw;
+        }
     }
 
     public static IndexedChunk Chunk(string id, float[] vector, params string[] related) =>
