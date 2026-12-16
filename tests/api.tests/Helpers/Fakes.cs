@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace ApiTests.Helpers;
 
@@ -41,6 +43,38 @@ internal sealed class TempIndex : IDisposable
     {
         if (File.Exists(Path)) File.Delete(Path);
     }
+}
+
+internal sealed record LogEntry(LogLevel Level, string Category, string Message);
+
+/// <summary>
+/// Collects log entries in memory. Use it as an <see cref="ILoggerProvider"/> inside the hosted API, or call
+/// <see cref="CreateLogger{T}"/> to hand a logger straight to a class under test.
+/// </summary>
+internal sealed class LogCapture : ILoggerProvider
+{
+    private readonly ConcurrentQueue<LogEntry> _entries = new();
+
+    public IReadOnlyList<LogEntry> Entries => [.. _entries];
+
+    public ILogger CreateLogger(string categoryName) => new Capture(this, categoryName);
+
+    public ILogger<T> CreateLogger<T>() => new Capture<T>(this);
+
+    public void Dispose() { }
+
+    private class Capture(LogCapture owner, string category) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            owner._entries.Enqueue(new LogEntry(logLevel, category, formatter(state, exception)));
+    }
+
+    private sealed class Capture<T>(LogCapture owner) : Capture(owner, typeof(T).FullName!), ILogger<T>;
 }
 
 /// <summary>Embedding generator that returns a fixed vector and records what it was asked to embed.</summary>

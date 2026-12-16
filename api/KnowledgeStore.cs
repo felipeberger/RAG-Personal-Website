@@ -73,6 +73,9 @@ internal sealed class KnowledgeStore
         ];
     }
 
+    /// <summary>The chunk with this id, or null when the index has none.</summary>
+    public IndexedChunk? Find(string id) => _byId.GetValueOrDefault(id);
+
     public IEnumerable<IndexedChunk> Related(IndexedChunk chunk) =>
         chunk.Related.Where(_byId.ContainsKey).Select(id => _byId[id]);
 }

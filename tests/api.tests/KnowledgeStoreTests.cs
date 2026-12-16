@@ -267,6 +267,18 @@ public class KnowledgeStoreTests
         Assert.Contains("same deployment", ex.Message);
     }
 
+    // ---------- Find ----------
+
+    [Fact]
+    public void Find_ReturnsTheChunkById_OrNullWhenUnknown()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(3));
+
+        Assert.Equal("c1", index.Store.Find("c1")?.Id);
+        Assert.Null(index.Store.Find("ghost"));
+        Assert.Null(index.Store.Find(""));
+    }
+
     // ---------- Related ----------
 
     [Fact]

@@ -83,6 +83,28 @@ public class BuildSystemPromptTests
     }
 
     [Fact]
+    public void OrgAndPeriod_AreReturnedWithTheChunk_OnTheirOwnLines()
+    {
+        var chunk = TempIndex.Chunk("a", [1f]) with { Org = "Acme", Period = "June 2022 - May 2026" };
+
+        var prompt = ChatService.BuildSystemPrompt([chunk]);
+
+        Assert.Contains("[a] Title a\nOrg: Acme\nPeriod: June 2022 - May 2026\nText of a\n", prompt);
+    }
+
+    [Theory]
+    [InlineData("Acme", null, "[a] Title a\nOrg: Acme\nText of a")]
+    [InlineData(null, "2015", "[a] Title a\nPeriod: 2015\nText of a")]
+    [InlineData("  ", "", "[a] Title a\nText of a")]
+    [InlineData(null, null, "[a] Title a\nText of a")]
+    public void MissingOrBlankOrgAndPeriod_AreLeftOut(string? org, string? period, string expected)
+    {
+        var chunk = TempIndex.Chunk("a", [1f]) with { Org = org, Period = period };
+
+        Assert.Contains(expected, ChatService.BuildSystemPrompt([chunk]));
+    }
+
+    [Fact]
     public void ContextIsWrappedInContextTags_AfterTheRules()
     {
         var prompt = ChatService.BuildSystemPrompt([TempIndex.Chunk("a", [1f])]);
@@ -289,6 +311,124 @@ public class RetrieveAndStreamTests
         Assert.Equal(["c0", "c1", "c2", "c3", "c7"], result.Select(c => c.Id));
     }
 
+    // ---------- The contact chunk is always in context ----------
+
+    private static IndexedChunk Contact(float[] vector) => TempIndex.Chunk(ChatService.ContactChunkId, vector);
+
+    private static readonly CancellationToken NoCancel = CancellationToken.None;
+
+    [Fact]
+    public async Task Retrieve_AlwaysAddsTheContactChunk_EvenWhenItIsNotAHit()
+    {
+        using var index = new TempIndex(2, [.. TempIndex.Fan(8), Contact([0f, 1f])]);
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!);
+
+        var result = await service.RetrieveAsync([U("a long enough question about everything")], NoCancel);
+
+        Assert.Equal(["c0", "c1", "c2", "c3", "contact-links"], result.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Retrieve_ContactChunkThatIsAlreadyAHit_IsNotDuplicated()
+    {
+        using var index = new TempIndex(2, [.. TempIndex.Fan(6), Contact([1f, 0f])]);
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!);
+
+        var result = await service.RetrieveAsync([U("a long enough question about everything")], NoCancel);
+
+        Assert.Single(result, c => c.Id == "contact-links");
+        Assert.Equal(4, result.Count);
+    }
+
+    [Fact]
+    public async Task Retrieve_ContactChunkReplacesTheLastRelatedChunk_WhenTheContextIsFull()
+    {
+        // c0 links to c4..c7, which fills the cap of 8 (4 hits + 4 related); c1's links no longer fit.
+        using var index = new TempIndex(2,
+            [.. TempIndex.Fan(10, i => i == 0 ? ["c4", "c5", "c6", "c7"] : i == 1 ? ["c8", "c9"] : []), Contact([0f, 1f])]);
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!);
+
+        var result = await service.RetrieveAsync([U("a long enough question about everything")], NoCancel);
+
+        Assert.Equal(8, result.Count);
+        Assert.Equal(["c0", "c1", "c2", "c3", "c4", "c5", "c6", "contact-links"], result.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Retrieve_WithoutAContactChunkInTheIndex_ReturnsTheHitsUnchanged()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(6));
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!);
+
+        var result = await service.RetrieveAsync([U("a long enough question about everything")], NoCancel);
+
+        Assert.Equal(["c0", "c1", "c2", "c3"], result.Select(c => c.Id));
+    }
+
+    // ---------- Retrieval logging ----------
+
+    [Fact]
+    public async Task Retrieve_LogsMessageCountHitIdsAndScores_NeverTheQuestion()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(6));
+        var logs = new LogCapture();
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!, logs.CreateLogger<ChatService>());
+
+        await service.RetrieveAsync([U("first question here"), A("an answer"), U("a very private question")], NoCancel);
+
+        var entry = Assert.Single(logs.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, entry.Level);
+        Assert.StartsWith("Chat retrieval: messages=3 hits=c0,c1,c2,c3 scores=1.000,0.995,0.980,0.955", entry.Message);
+        Assert.DoesNotContain("private", entry.Message);
+        Assert.DoesNotContain("question=", entry.Message);
+    }
+
+    [Fact]
+    public async Task Retrieve_LogsTheLastQuestion_OnlyWhenAsked()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(4));
+        var logs = new LogCapture();
+        var service = new ChatService(
+            index.Store, new FakeEmbedder([1f, 0f]), null!, logs.CreateLogger<ChatService>(), logQuestionText: true);
+
+        await service.RetrieveAsync([U("first question here"), A("an answer"), U("What about \"Rust\"?")], NoCancel);
+
+        Assert.EndsWith("question=\"What about \\\"Rust\\\"?\"", Assert.Single(logs.Entries).Message);
+    }
+
+    [Fact]
+    public async Task Retrieve_LoggedQuestionCannotForgeLogLines()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(4));
+        var logs = new LogCapture();
+        var service = new ChatService(
+            index.Store, new FakeEmbedder([1f, 0f]), null!, logs.CreateLogger<ChatService>(), logQuestionText: true);
+
+        await service.RetrieveAsync([U("line one\nChat retrieval: forged=1 café")], NoCancel);
+
+        var message = Assert.Single(logs.Entries).Message;
+        Assert.DoesNotContain('\n', message);
+        Assert.EndsWith("question=\"line one\\nChat retrieval: forged=1 café\"", message);
+    }
+
+    [Fact]
+    public async Task Retrieve_ScoresAreFormattedTheSameWhateverTheCulture()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(4));
+        var logs = new LogCapture();
+        var service = new ChatService(index.Store, new FakeEmbedder([1f, 0f]), null!, logs.CreateLogger<ChatService>());
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("pt-BR");
+
+            await service.RetrieveAsync([U("a long enough question about everything")], NoCancel);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = original; }
+
+        Assert.Contains("scores=1.000,0.995", Assert.Single(logs.Entries).Message);
+    }
+
     [Fact]
     public async Task Retrieve_EmbeddingOfTheWrongSize_Throws()
     {
@@ -337,7 +477,7 @@ public class RetrieveAndStreamTests
         await foreach (var _ in service.StreamAnswerAsync([U("q")], [], CancellationToken.None)) { }
 
         Assert.Equal(0.3f, chat.Options!.Temperature);
-        Assert.Equal(500, chat.Options.MaxOutputTokens);
+        Assert.Equal(800, chat.Options.MaxOutputTokens);
     }
 
     [Fact]

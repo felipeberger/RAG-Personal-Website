@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace ApiTests.Helpers;
 
@@ -19,10 +20,15 @@ internal sealed class ApiFactory(
     FakeEmbedder embedder,
     IChatClient chat,
     string? embeddingDeployment = "test-deployment",
-    string[]? allowedOrigins = null) : WebApplicationFactory<Program>
+    string[]? allowedOrigins = null,
+    bool logQuestionText = false,
+    LogCapture? logs = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (logQuestionText) builder.UseSetting("AzureOpenAI:LogQuestionText", "true");
+        if (logs is not null) builder.ConfigureLogging(l => l.AddProvider(logs));
+
         // Program.cs requires an endpoint; the fakes below mean it is never contacted.
         builder.UseSetting("AzureOpenAI:Endpoint", "https://fake.openai.azure.com/");
         builder.UseSetting("AzureOpenAI:IndexPath", index.Path);

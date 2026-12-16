@@ -39,7 +39,12 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
     azure.GetEmbeddingClient(settings.EmbeddingDeployment).AsIEmbeddingGenerator());
 builder.Services.AddSingleton<IChatClient>(
     azure.GetChatClient(settings.ChatDeployment).AsIChatClient());
-builder.Services.AddSingleton<ChatService>();
+builder.Services.AddSingleton(sp => new ChatService(
+    sp.GetRequiredService<KnowledgeStore>(),
+    sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+    sp.GetRequiredService<IChatClient>(),
+    sp.GetRequiredService<ILogger<ChatService>>(),
+    settings.LogQuestionText));
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(settings.AllowedOrigins)
@@ -148,6 +153,24 @@ internal static class ChatLog
     private static readonly Action<ILogger, Exception?> StreamingFailedMessage =
         LoggerMessage.Define(LogLevel.Error, new EventId(2, nameof(StreamingFailed)), "Streaming failed");
 
+    // Retrieval diagnostics: how many messages, which chunks matched and how well. Never the question
+    // text, unless AzureOpenAI:LogQuestionText is switched on (see ChatService).
+    private static readonly Action<ILogger, int, string, string, Exception?> RetrievedMessage =
+        LoggerMessage.Define<int, string, string>(
+            LogLevel.Information, new EventId(3, nameof(Retrieved)),
+            "Chat retrieval: messages={MessageCount} hits={Hits} scores={Scores}");
+
+    private static readonly Action<ILogger, int, string, string, string, Exception?> RetrievedWithQuestionMessage =
+        LoggerMessage.Define<int, string, string, string>(
+            LogLevel.Information, new EventId(4, nameof(RetrievedWithQuestion)),
+            "Chat retrieval: messages={MessageCount} hits={Hits} scores={Scores} question={Question}");
+
+    public static void Retrieved(this ILogger log, int messageCount, string hits, string scores) =>
+        RetrievedMessage(log, messageCount, hits, scores, null);
+
+    public static void RetrievedWithQuestion(this ILogger log, int messageCount, string hits, string scores, string question) =>
+        RetrievedWithQuestionMessage(log, messageCount, hits, scores, question, null);
+
     public static void RetrievalFailed(this ILogger log, Exception ex) => RetrievalFailedMessage(log, ex);
 
     public static void StreamingFailed(this ILogger log, Exception ex) => StreamingFailedMessage(log, ex);
@@ -159,6 +182,8 @@ internal sealed class AiSettings
     public string EmbeddingDeployment { get; set; } = "text-embedding-3-small";
     public string ChatDeployment { get; set; } = "chat";
     public string IndexPath { get; set; } = "data/index.json";
+    // Off by default: visitors' questions can contain personal details. Retrieval ids and scores are always logged.
+    public bool LogQuestionText { get; set; }
     // No default here on purpose: the configuration binder APPENDS configured items to an array property's
     // default, so a default would stay allowed next to whatever production sets. appsettings.json carries
     // the local-development origin instead.

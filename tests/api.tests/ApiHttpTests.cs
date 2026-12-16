@@ -65,6 +65,41 @@ public class ApiHttpTests
         Assert.Equal(System.Text.Json.JsonValueKind.Object, events[^1].Data.ValueKind);
     }
 
+    // ---------- Retrieval logging ----------
+
+    private static IEnumerable<LogEntry> RetrievalLogs(LogCapture logs) =>
+        logs.Entries.Where(e => e.Message.StartsWith("Chat retrieval:", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Chat_LogsRetrievedIdsAndScores_ButNotTheQuestion()
+    {
+        using var index = NewIndex();
+        var logs = new LogCapture();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"), logs: logs);
+
+        await api.CreateClient().PostAsJsonAsync("/api/chat", Ask());
+
+        var entry = Assert.Single(RetrievalLogs(logs));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, entry.Level);
+        Assert.Contains("hits=c0,c1,c2,c3", entry.Message);
+        Assert.Contains("scores=1.000,", entry.Message);
+        Assert.DoesNotContain(Question, entry.Message);
+        Assert.DoesNotContain("question=", entry.Message);
+    }
+
+    [Fact]
+    public async Task Chat_LogsTheQuestionText_OnlyWhenTheSettingIsOn()
+    {
+        using var index = NewIndex();
+        var logs = new LogCapture();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"),
+            logQuestionText: true, logs: logs);
+
+        await api.CreateClient().PostAsJsonAsync("/api/chat", Ask());
+
+        Assert.Contains($"question=\"{Question}\"", Assert.Single(RetrievalLogs(logs)).Message);
+    }
+
     [Fact]
     public async Task Chat_EventsUseTheExactWireFormat()
     {
