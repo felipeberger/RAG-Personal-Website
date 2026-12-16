@@ -55,6 +55,10 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `chat/streamChat.contract.test.ts`: parses `tests/shared/chat-stream.sample.txt` whole, one byte at a time and cut at every position.
   - `chat/MessageContent.test.tsx`: auto-linking of emails and URLs (trailing punctuation and markdown characters such as `**` or a backtick around a URL, `@` inside URLs, `www.`, many links, escaping, no `javascript:` links).
   - `cv/cv.test.ts`: structural sanity of the CV data.
+  - `cv/cv.chunks.test.ts`: the CV page and `data/*-chunks.json` must not drift apart. Every employer, school and certification on the page must be named in a chunk, every year of its period must appear in the chunks about it, and the email, GitHub and LinkedIn links must be in a chunk. A visitor must never see something on the CV that the assistant says it has no information about. When you change a role, change both.
+  - `chat/cvRequests.test.ts`: which messages count as "show/download the CV" (answered locally, no API call). A message qualifies only if it is made entirely of request words (`show me his CV`, `can I get the resume as a PDF`); `What does his CV say about Rust?` goes to the assistant.
+  - `fonts.test.ts`: the page loads nothing from a third-party host and ships the font files its stylesheet points to (Instrument Sans, self-hosted in `web/public/fonts` with its OFL license).
+  - Web test policy: plain logic, server-side rendering and the shared wire-format sample. There is deliberately no browser end-to-end framework (Playwright and the like): it is a heavy dev dependency for a one-page app. Put logic you want tested in its own module (as `cvRequests.ts`) rather than inside a component.
 - `tests/shared/chat-stream.sample.txt`: the exact bytes the API sends for a fixed question. `ApiHttpTests` asserts the API produces it byte for byte and the web contract test asserts the client understands it, so the wire format cannot change on one side only. It is marked `-text` in `.gitattributes`: never let line endings be converted.
 - The web app needs Node `^20.19 || >=22.12` (Vite 7; see `engines` in `web/package.json`). `web/.nvmrc` pins `20.20.2` (`nvm use` in `web/`) and `web/.npmrc` sets `engine-strict=true`, so `npm install`/`npm ci` refuse to run on an older Node instead of failing later with confusing module errors.
 - `tests/shared/IndexContract.cs`: the JSON keys of `index.json` (`RootKeys`, `ChunkKeys`). Compiled into both test projects, so changing the shape on either side without the other, or without updating this file, fails a test.
@@ -79,6 +83,7 @@ Output: `data/index.json` (committed; regenerate after editing chunks)
 
 GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are needed or available):
 - `build-and-test`: restore, check formatting (`dotnet format PersonalSite.slnx --verify-no-changes`, driven by `.editorconfig`), build (Release, with code-analysis warnings as errors via `-p:CodeAnalysisTreatWarningsAsErrors=true`) and test `ingest.tests` and `api.tests`.
+- Dependabot (`.github/dependabot.yml`) opens weekly PRs for NuGet (all four projects), npm (`web/`), GitHub Actions and the SDK pinned in `global.json`, with minor and patch updates grouped. Each PR goes through this CI; Azure SDK bumps still need a human look (see "Ask first").
 - `web`: Node 22, `npm ci`, `npm test`, then `npm run build` (type-checks the app and the tests, then builds).
 - `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index. CI runs `--check` with no endpoint or deployment configured, on purpose: it therefore does not verify the deployment name or the stored hashes. The deployment match is covered by `IndexContractTests.CommittedIndex_DeploymentMatchesTheApiDefaultConfiguration` (against `api/appsettings.json`, the single place the name lives). Locally, with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` set, `--check` also reports hashes that do not match them (for example after changing the endpoint).
 - Runs on push/PR to main, uses .NET 10 on ubuntu-24.04
@@ -105,6 +110,9 @@ How a visitor's question becomes an answer (`api/ChatService.cs`): embed the lat
 - **Stories link to their reflection.** Every `story-*` chunk that has a reflection lists it in `related` (the reflection links back), so a story hit always brings the "what he would do differently" content. Keep that when adding stories.
 - **Retrieval is logged for tuning, without the question.** Each chat request logs one Information line: `Chat retrieval: messages=<n> hits=<ids> scores=<cosine scores>`. Set `AzureOpenAI:LogQuestionText=true` (default `false`, env `AzureOpenAI__LogQuestionText`) to append `question="..."` as a JSON-escaped string. Questions can hold personal details, so leave it off in production unless you are debugging.
 - **Accepted trade-offs.** The API trusts the `assistant` turns the client sends as history (a visitor can forge them). The context is all public information and a visitor only affects their own session, so there is no signing. The API has no daily cost cap: set an Azure budget alert and a tokens-per-minute quota on the chat and embedding deployments. The per-IP rate limit (10 a minute) is in memory only.
+- **Answers are plain text.** The prompt asks the model for no Markdown and `- ` bullets, because the web UI shows text with `white-space: pre-wrap` and only auto-links emails and URLs; `**bold**` would show its asterisks. A guardrail test keeps that rule in the prompt.
+- **Requests are capped at 256 KB** (`ChatRequest.MaxBodyBytes`). Kestrel enforces it in production (413), and a Content-Length check answers 413 before anything is parsed, which is also what the in-process tests see. The largest valid request is about 165 KB (tested). The web client shows its "too long" message for both 400 and 413.
+- **The `sources` event is sent but the web client ignores it** (`Chat` passes no `onSources`). It is kept because it is pinned by the shared wire-format sample, costs a few bytes and is handy when debugging retrieval. Showing citations to visitors would be a product decision for later.
 - **Chunk text must be true and current.** Do not describe things the repo or the CV does not back (for example infrastructure that does not exist yet). Review the chunks that say "currently", "4+ years" or describe availability, learning or the personal projects whenever your situation changes, and when you change a project they describe (`project-personal-website`, `project-ingest-tool`).
 
 ### Retrieval evaluation
@@ -117,6 +125,18 @@ RETRIEVAL_EVAL=1 dotnet test tests/api.tests/api.tests.csproj --filter Retrieval
 ```
 
 It reads `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` from the environment or `.env` (read only, never applied to the process), needs the Cognitive Services OpenAI User role, and embeds about 30 short questions. It fails with every question that missed and what it got instead. When you add a chunk, add a question for it; when you rename or remove one, update the file (the offline test fails until you do).
+
+## Deployment (planned: nothing here is defined in the repo yet)
+
+The intended target is the web app on Azure Static Web Apps and the API on Azure App Service (or Container Apps), authenticating to Azure OpenAI with a managed identity that has the *Cognitive Services OpenAI User* role, with infrastructure in Bicep and `azd`, deployed from GitHub Actions through OIDC. There is no `infra/`, `azure.yaml` or deploy workflow yet, so do not describe any of it as existing (in code, docs or chunks). Whatever the final setup, production needs:
+
+- `data/index.json` shipped with the API (`Api.csproj` copies it next to the binary), built with the same embedding deployment the API is configured with. The API refuses to start otherwise.
+- `AzureOpenAI__Endpoint`, `AzureOpenAI__EmbeddingDeployment`, `AzureOpenAI__ChatDeployment`, and `AzureOpenAI__AllowedOrigins__0` set to the site's origin (CORS).
+- `VITE_API_URL` set when building `web/`, pointing at the API.
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` when the API sits behind a proxy. Without it every visitor shares the proxy's IP and the whole site is limited to 10 questions a minute.
+- An Azure budget alert and tokens-per-minute quotas on the two deployments (see "Accepted trade-offs").
+
+Still to decide (not yet agreed): where forwarded headers are configured, per-environment CORS and `VITE_API_URL`, security headers and a Content-Security-Policy, what `.env` loading should do in production, and the Bicep/`azd`/OIDC pipeline.
 
 ## Conventions
 
@@ -135,6 +155,7 @@ It reads `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` from th
 - Changing what gets embedded (`EmbedInput`) or what goes into the hash (`ComputeHash`: endpoint, deployment, input): it invalidates every stored vector and changes retrieval quality.
 - Changing the `index.json` shape: the API loader has a matching `IndexFile` / `IndexedChunk` model that must change in the same pull request.
 - Changing `BatchSize` or retry behaviour, because Azure quotas are involved.
+- Upgrading `Azure.AI.OpenAI` or `Microsoft.Extensions.AI.OpenAI` (including from a Dependabot PR): `DescribeAzureFailure` and the exit codes depend on the SDK's exception types, and `SdkIntegrationTests` must still pass without being edited to fit.
 
 ## Before finishing
 
