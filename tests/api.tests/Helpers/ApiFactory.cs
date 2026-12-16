@@ -46,7 +46,7 @@ internal static class Sse
     public sealed record Event(string Name, string RawData)
     {
         /// <summary>The payload decoded from JSON (the API JSON-encodes every payload).</summary>
-        public JsonElement Data => JsonDocument.Parse(RawData).RootElement;
+        public JsonElement Data => JsonElement.Parse(RawData);
     }
 
     /// <summary>Events are separated by a blank line; each has "event:" and one or more "data:" lines.</summary>
