@@ -50,9 +50,9 @@ internal sealed class Harness : IDisposable
 
     public Options Opts(
         string? endpoint = Endpoint, string? deployment = Deployment,
-        bool dryRun = false, bool force = false, bool help = false, bool check = false) =>
+        bool dryRun = false, bool force = false, bool help = false, bool check = false, bool verbose = false) =>
         new(DataDir: Dir, OutPath: OutPath, Endpoint: endpoint, Deployment: deployment,
-            DryRun: dryRun, Force: force, Help: help, Verbose: false, Check: check);
+            DryRun: dryRun, Force: force, Help: help, Verbose: verbose, Check: check);
 
     public async Task<(int Exit, string Out, string Err)> RunAsync(FakeEmbedder? embedder = null, Options? opts = null)
     {
@@ -273,6 +273,166 @@ public class RunAsyncTests
         Assert.Equal(["a", "c"],
             h.ReadIndex().GetProperty("chunks").EnumerateArray().Select(c => c.GetProperty("id").GetString()));
         Assert.Contains("Removed 1 chunk(s)", stdout);
+    }
+
+    [Fact]
+    public async Task Force_ReportsChunksRemovedFromTheSources()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"), new Spec("b"), new Spec("c"));
+        await h.RunAsync();
+        h.Write("a.json", new Spec("a"), new Spec("c"));
+
+        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(force: true));
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Removed 1 chunk(s)", stdout);
+        Assert.Equal(["a", "c"],
+            h.ReadIndex().GetProperty("chunks").EnumerateArray().Select(c => c.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task Force_WithADamagedIndex_StaysQuietAndReportsNothingRemoved()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+        File.WriteAllText(h.OutPath, "{ not json");
+
+        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(force: true));
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("warning", stdout);
+        Assert.DoesNotContain("Removed", stdout);
+    }
+
+    [Fact]
+    public async Task NothingChanged_LeavesTheIndexByteIdentical()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a", Tags: ["x"]), new Spec("b"));
+        await h.RunAsync();
+        var before = File.ReadAllBytes(h.OutPath);
+        await Task.Delay(20); // a rewrite would stamp a new createdUtc
+
+        var (exit, stdout, _) = await h.RunAsync();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("Index already up to date; nothing written.", stdout);
+        Assert.DoesNotContain("Wrote", stdout);
+        Assert.Equal(before, File.ReadAllBytes(h.OutPath));
+        Assert.False(File.Exists(h.OutPath + ".tmp"));
+    }
+
+    [Fact]
+    public async Task Force_AlwaysWritesEvenWhenNothingChanged()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+        await h.RunAsync();
+
+        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(force: true));
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("already up to date", stdout);
+        Assert.Contains("Wrote 1 chunks", stdout);
+    }
+
+    [Fact]
+    public async Task MetadataChange_IsStillWritten()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a", Org: "Old"));
+        await h.RunAsync();
+        h.Write("a.json", new Spec("a", Org: "New"));
+
+        var (exit, stdout, _) = await h.RunAsync();
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("already up to date", stdout);
+        Assert.Equal("New", h.IndexChunk("a").GetProperty("org").GetString());
+    }
+
+    [Fact]
+    public async Task ReorderedSources_AreStillWritten()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"), new Spec("b"));
+        await h.RunAsync();
+        h.Write("a.json", new Spec("b"), new Spec("a"));
+
+        var (_, stdout, _) = await h.RunAsync();
+
+        Assert.DoesNotContain("already up to date", stdout);
+    }
+
+    [Fact]
+    public async Task DamagedIndex_IsNeverMistakenForUpToDate()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+        await h.RunAsync();
+        File.WriteAllText(h.OutPath, h.ReadIndex().GetRawText().Replace("\"chunks\":[", "\"chunks\":[null,"));
+
+        var (exit, stdout, _) = await h.RunAsync();
+
+        Assert.Equal(0, exit);
+        Assert.Contains("0 unchanged (reused), 1 to embed.", stdout);
+        Assert.Equal(1, h.ReadIndex().GetProperty("chunks").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Verbose_ListsEveryChunkAsReusedOrEmbedded()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"), new Spec("b"));
+        await h.RunAsync();
+        h.Write("a.json", new Spec("a"), new Spec("b", Text: Spec.Words("v2")), new Spec("c"));
+        var hashA = h.IndexChunk("a").GetProperty("hash").GetString()![..8];
+
+        var (exit, stdout, _) = await h.RunAsync(opts: h.Opts(verbose: true));
+
+        Assert.Equal(0, exit);
+        Assert.Contains($"  reuse a ({hashA})", stdout);
+        Assert.Contains($"  embed b ({h.IndexChunk("b").GetProperty("hash").GetString()![..8]})", stdout);
+        Assert.Contains($"  embed c ({h.IndexChunk("c").GetProperty("hash").GetString()![..8]})", stdout);
+    }
+
+    [Fact]
+    public async Task NotVerbose_DoesNotListChunks()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+
+        var (_, stdout, _) = await h.RunAsync();
+
+        Assert.DoesNotContain("  embed a", stdout);
+        Assert.DoesNotContain("  reuse a", stdout);
+    }
+
+    [Fact]
+    public async Task UnknownRelatedId_Exits1BeforeCreatingEmbedder()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a", Related: ["ghost"]));
+
+        var (exit, _, stderr) = await h.RunAsync();
+
+        Assert.Equal(1, exit);
+        Assert.Contains("error: a: related id 'ghost' does not exist", stderr);
+        Assert.Equal(0, h.FactoryCalls);
+        Assert.False(File.Exists(h.OutPath));
+    }
+
+    [Fact]
+    public async Task UnknownRelatedId_FailsDryRun()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a", Related: ["ghost"]));
+
+        var (exit, _, stderr) = await h.RunAsync(opts: h.Opts(dryRun: true));
+
+        Assert.Equal(1, exit);
+        Assert.Contains("related id 'ghost' does not exist", stderr);
     }
 
     [Fact]

@@ -176,6 +176,71 @@ public class CheckIndexTests
         Assert.Contains("built with deployment 'dep', expected 'other'", problem);
     }
 
+    private const string Ep = "https://ep.openai.azure.com/";
+
+    private static (List<Chunk> Chunks, IndexFile Index) Hashed(string endpoint, string deployment, params string[] ids)
+    {
+        var chunks = ids.Select(i => ChunkFactory.Valid(i)).ToList();
+        var entries = chunks.Select(c =>
+            Program.Build(c, Program.ComputeHash(endpoint, deployment, Program.EmbedInput(c)), new float[Dims]));
+        return (chunks, IndexOf(entries, deployment));
+    }
+
+    [Fact]
+    public void Hash_MatchingEndpointAndDeployment_NoProblems()
+    {
+        var (chunks, index) = Hashed(Ep, "dep", "a", "b");
+
+        Assert.Empty(Program.CheckIndex(chunks, index, "dep", Ep));
+    }
+
+    [Fact]
+    public void Hash_BuiltWithAnotherEndpoint_IsReported()
+    {
+        var (chunks, index) = Hashed("https://other.openai.azure.com/", "dep", "a", "b");
+
+        var problems = Program.CheckIndex(chunks, index, "dep", Ep);
+
+        Assert.Equal(2, problems.Count);
+        Assert.All(problems, p => Assert.Contains("hash does not match the configured endpoint and deployment", p));
+        Assert.StartsWith("a:", problems[0]);
+    }
+
+    [Theory]
+    [InlineData(null, "dep")]
+    [InlineData(Ep, null)]
+    [InlineData("", "dep")]
+    [InlineData(Ep, " ")]
+    public void Hash_IsSkippedUnlessBothEndpointAndDeploymentAreConfigured(string? endpoint, string? deployment)
+    {
+        var (chunks, index) = Hashed("https://other.openai.azure.com/", "dep", "a");
+
+        // Only the deployment comparison may apply here; the hash must not be looked at.
+        Assert.DoesNotContain(Program.CheckIndex(chunks, index, deployment, endpoint), p => p.Contains("hash"));
+    }
+
+    [Fact]
+    public void Hash_ARealTextChangeIsReportedOnceAsChangedNotAsHash()
+    {
+        var (chunks, index) = Hashed(Ep, "dep", "a");
+        chunks[0] = chunks[0] with { Text = chunks[0].Text + " extra" };
+
+        var problem = Assert.Single(Program.CheckIndex(chunks, index, "dep", Ep));
+
+        Assert.StartsWith("a: changed since the index was built (text)", problem);
+    }
+
+    [Fact]
+    public void Hash_MetadataOnlyChangesDoNotAffectTheHashCheck()
+    {
+        var (chunks, index) = Hashed(Ep, "dep", "a");
+        chunks[0] = chunks[0] with { Tags = ["x"] };
+
+        var problem = Assert.Single(Program.CheckIndex(chunks, index, "dep", Ep));
+
+        Assert.Contains("(tags)", problem);
+    }
+
     [Fact]
     public void ProblemsInDifferentChunksAreAllReported()
     {
@@ -370,6 +435,45 @@ public class CheckModeTests
 
         Assert.Equal(1, exit);
         Assert.Contains("built with deployment 'text-embedding-3-small', expected 'other'", stderr);
+    }
+
+    [Fact]
+    public async Task EndpointChange_FailsTheCheckWhenEndpointAndDeploymentAreConfigured()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"), new Spec("b"));
+        await h.RunAsync();
+
+        var (exit, _, stderr) = await h.RunAsync(opts: h.Opts(endpoint: "https://other.openai.azure.com/", check: true));
+
+        Assert.Equal(1, exit);
+        Assert.Contains("a: hash does not match the configured endpoint and deployment", stderr);
+        Assert.Contains("(2 problem(s))", stderr);
+    }
+
+    [Fact]
+    public async Task SameEndpointAndDeployment_PassTheHashCheck()
+    {
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+        await h.RunAsync();
+
+        var (exit, _, _) = await h.RunAsync(opts: h.Opts(check: true));
+
+        Assert.Equal(0, exit);
+    }
+
+    [Fact]
+    public async Task WithoutAnEndpoint_TheHashIsNotChecked()
+    {
+        // This is what CI does: no configuration, so only the content of the index is compared.
+        using var h = new Harness();
+        h.Write("a.json", new Spec("a"));
+        await h.RunAsync();
+
+        var (exit, _, _) = await h.RunAsync(opts: h.Opts(endpoint: null, deployment: null, check: true));
+
+        Assert.Equal(0, exit);
     }
 
     [Fact]
