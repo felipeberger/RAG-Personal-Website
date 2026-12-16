@@ -16,5 +16,7 @@ export default defineConfig({
     // Plain logic and server-side rendering only, so no DOM environment is needed.
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    // fonts.test.ts reads the stylesheet source (styles.css?raw); by default Vitest replaces CSS with an empty string.
+    css: { include: [/styles\.css/] },
   },
 });
