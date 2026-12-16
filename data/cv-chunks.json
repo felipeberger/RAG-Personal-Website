@@ -29,7 +29,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["cardcastle", "rails", "backend", "apis", "scale"],
-    "related": ["cardcastle-performance", "cardcastle-rust-migration", "cardcastle-legacy-testing", "cardcastle-inventory", "cardcastle-support", "story-swagger-docs"],
+    "related": ["cardcastle-performance", "cardcastle-rust-migration", "cardcastle-legacy-testing", "cardcastle-inventory", "cardcastle-support", "cardcastle-payments-webhooks", "story-swagger-docs"],
     "text": "From June 2022 to May 2026 (about four years) Felipe worked as a Backend Developer at CardCastle in Australia. He designed and maintained Rails backend services and APIs supporting 150k+ users across B2C and B2B platforms. His work covered performance, large data processing, legacy code refactoring, testing, new feature design and production support."
   },
   {
@@ -88,6 +88,17 @@
     "text": "At CardCastle, Felipe acted as technical support when customer service escalated production issues. His process was to investigate logs and Datadog, replicate the error, and implement a tested fix."
   },
   {
+    "id": "cardcastle-payments-webhooks",
+    "source": "software-cv",
+    "type": "experience",
+    "title": "CardCastle: payment provider webhook integrations (Stripe and PayPal)",
+    "org": "CardCastle",
+    "period": "June 2022 - May 2026",
+    "tags": ["webhooks", "stripe", "paypal", "payments", "integrations", "event-driven", "backend"],
+    "related": ["cardcastle-overview", "skills-backend"],
+    "text": "At CardCastle, Felipe extended an event-driven integration, built on webhooks, with payment providers, Stripe and PayPal, as part of his backend work on the platform's third-party integrations."
+  },
+  {
     "id": "betterwritter-internship",
     "source": "software-cv",
     "type": "experience",
@@ -113,12 +124,12 @@
     "id": "career-customer-research",
     "source": "software-cv",
     "type": "experience",
-    "title": "Earlier career: Senior Customer Research Manager and Consultant",
-    "org": "Emerging Markets Consulting and Blackbox Research",
+    "title": "Earlier career: customer research and consulting, 2013 to 2021",
+    "org": "Emerging Markets Consulting, Blackbox Research and freelance clients",
     "period": "April 2013 - June 2021",
-    "tags": ["customer-research", "leadership", "consulting", "career-change", "sea"],
-    "related": ["consulting-cv-career-progression", "consulting-cv-senior-consultant", "projects-consulting-overview", "background-research-to-engineering"],
-    "text": "Before moving into software engineering, Felipe worked from 2013 to 2021 as a Senior Customer Research Manager and Consultant across Cambodia, Lao PDR, Australia, Singapore and remotely. He led over 35 projects and a team of four across the Southeast Asia region for government, business and NGO stakeholders. He led in-depth interviews, focus group discussions and co-creation workshops with business owners and service users to assess needs, barriers and solutions."
+    "tags": ["customer-research", "leadership", "consulting", "career-change", "sea", "freelance"],
+    "related": ["consulting-cv-career-progression", "consulting-cv-senior-consultant", "consulting-cv-blackbox-research", "consulting-cv-freelance-consulting", "projects-consulting-overview", "background-research-to-engineering"],
+    "text": "Before moving into software engineering, Felipe worked from April 2013 to June 2021 in customer research and consulting across Cambodia, Lao PDR, Singapore and remotely. He was a Consultant and then a Senior Consultant at Emerging Markets Consulting (2013 to 2018), where he led over 35 projects and a team of four across the Southeast Asia region for government, business and NGO stakeholders. He then spent two years as a Senior Research Manager at Blackbox Research in Singapore (2018 to 2020), and worked as a freelance consultant for several clients, including Emerging Markets Consulting, Blackbox Research and Nielsen (2020 to 2021). He led in-depth interviews, focus group discussions and co-creation workshops with business owners and service users to assess needs, barriers and solutions."
   },
   {
     "id": "background-research-to-engineering",
@@ -172,7 +183,7 @@
     "org": null,
     "period": null,
     "tags": ["rails", "rust", "rest", "webhooks", "postgresql", "graphql", "backend"],
-    "related": ["cardcastle-performance", "cardcastle-rust-migration", "relive-digital", "story-sql-performance", "story-rust-migration"],
+    "related": ["cardcastle-performance", "cardcastle-rust-migration", "cardcastle-payments-webhooks", "relive-digital", "story-sql-performance", "story-rust-migration"],
     "text": "Felipe's backend and database skills include Ruby on Rails, Rust, REST APIs, webhooks, PostgreSQL and GraphQL. His strongest and most extensive experience is with Ruby on Rails and PostgreSQL, used professionally for about four years at CardCastle. He has used Rust in production for a microservice migration, and GraphQL at Relive Digital."
   },
   {
