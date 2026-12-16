@@ -46,8 +46,9 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `HashRecipe_IsPinned` fixes the exact SHA-256 values. If it fails, the hash recipe changed and every stored vector is invalid: see "Ask first".
 - `tests/api.tests/`: xUnit project that references the API.
   - `IndexContractTests.cs`: loads the committed `data/index.json` through the API's real `KnowledgeStore` (dimensions, vectors, `related` ids, search, deployment matching `api/appsettings.json`) and pins the API's `IndexFile` / `IndexedChunk` JSON keys.
-  - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs` (including the startup validation: `KnowledgeStore` throws `InvalidDataException` naming the file and chunk for an index with no chunks, a non-positive dimension count, a null entry, a duplicate id or a vector whose length differs from `dimensions`): unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
+  - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs` (including `Find` and the startup validation: `KnowledgeStore` throws `InvalidDataException` naming the file and chunk for an index with no chunks, a non-positive dimension count, a null entry, a duplicate id or a vector whose length differs from `dimensions`): unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
   - `ApiHttpTests.cs`: the whole API over HTTP, in-process (`WebApplicationFactory<Program>` via `Helpers/ApiFactory.cs`; test-only package `Microsoft.AspNetCore.Mvc.Testing`). Only the two Azure clients are fakes. Covers `/health`, the exact Server-Sent Events format that `web/src/chat/streamChat.ts` parses (`sources`, `delta`, `done`, `error`), 400 and 502 mapping with no detail leaked, the rate limit (10 requests per minute), CORS, and the startup refusals (deployment mismatch, missing index). Each test builds its own factory, so rate-limit counters and settings never leak between tests. `Program.cs` also loads the nearest `.env`, but the factory's settings take priority, so the tests do not depend on it.
+  - `RetrievalEvalTests.cs` + `RetrievalEval/questions.json`: about 30 realistic questions, each mapped to the chunk ids that must be in the retrieved context. Two offline tests run in CI (the set is well formed; every expected id exists in the committed index). The real check, `EveryQuestion_RetrievesTheChunksItExpects`, embeds the questions with Azure OpenAI and is skipped unless `RETRIEVAL_EVAL=1`. See "Chat behavior and chunk content".
   - If you change the SSE wire format, update `ApiHttpTests` and `web/src/chat/streamChat.ts` together.
 - `web/src/**/*.test.ts(x)`: Vitest unit tests for the web app (the only added dev dependency is `vitest`; components are rendered with `react-dom/server`, so no DOM library is needed).
   - `chat/streamChat.test.ts`: the request, event delivery, chunk splitting (including multi-byte characters), the error event, HTTP status mapping to visitor-safe messages, network failure and cancellation.
@@ -94,6 +95,28 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 - **Consistent vectors.** All vectors must have the same dimension, otherwise fail with exit code 1 and suggest `--force`.
 - **Exit codes:** `0` success, `1` validation, config or command-line error (including an inconsistent vector size), `2` Azure failure: authentication, a request error (HTTP status), an unreachable endpoint, a response with the wrong number of embeddings, or a `200` response that is not valid embeddings JSON (for example a captive-portal page). Any other exception is a bug and is not swallowed.
 - **Azure errors:** `Azure.AI.OpenAI` 2.x throws `System.ClientModel.ClientResultException` (with an `AggregateException` wrapper after retries), not `Azure.RequestFailedException`. `DescribeAzureFailure` handles both; keep it in sync if the SDK changes.
+
+## Chat behavior and chunk content
+
+How a visitor's question becomes an answer (`api/ChatService.cs`): embed the latest question (a short follow-up is prefixed with the previous user message), take the 4 nearest chunks, follow the `related` links of the top 2 (cap 8 chunks), then make sure the contact chunk is present, and send the last 8 turns plus the chunks to the chat model (temperature 0.3, at most 800 output tokens).
+
+- **The contact chunk is always in context.** `ChatService.ContactChunkId` (`contact-links`) is added to every context, replacing the last linked chunk if the context is full, and does nothing if the index has no such chunk. It must keep the email address and the GitHub and LinkedIn links: the prompt says to share an email only if it appears word for word in the context and to suggest those links when it cannot answer. Do not rename the id without changing the constant.
+- **Chunks reach the model with their metadata.** Each chunk is rendered as `[id] Title`, then `Org:` and `Period:` lines when set, then the text. Org, period, tags and type are not embedded (`EmbedInput` is still `title + "\n" + text`); changing that is an "ask first" item and should wait until the retrieval evaluation shows date or employer questions failing.
+- **Stories link to their reflection.** Every `story-*` chunk that has a reflection lists it in `related` (the reflection links back), so a story hit always brings the "what he would do differently" content. Keep that when adding stories.
+- **Retrieval is logged for tuning, without the question.** Each chat request logs one Information line: `Chat retrieval: messages=<n> hits=<ids> scores=<cosine scores>`. Set `AzureOpenAI:LogQuestionText=true` (default `false`, env `AzureOpenAI__LogQuestionText`) to append `question="..."` as a JSON-escaped string. Questions can hold personal details, so leave it off in production unless you are debugging.
+- **Accepted trade-offs.** The API trusts the `assistant` turns the client sends as history (a visitor can forge them). The context is all public information and a visitor only affects their own session, so there is no signing. The API has no daily cost cap: set an Azure budget alert and a tokens-per-minute quota on the chat and embedding deployments. The per-IP rate limit (10 a minute) is in memory only.
+- **Chunk text must be true and current.** Do not describe things the repo or the CV does not back (for example infrastructure that does not exist yet). Review the chunks that say "currently", "4+ years" or describe availability, learning or the personal projects whenever your situation changes, and when you change a project they describe (`project-personal-website`, `project-ingest-tool`).
+
+### Retrieval evaluation
+
+`tests/api.tests/RetrievalEval/questions.json` lists questions and the chunk ids they must retrieve. Run it after editing chunks or changing retrieval settings (`TopK`, expansion, the follow-up rule, the embedded text):
+
+```bash
+az login
+RETRIEVAL_EVAL=1 dotnet test tests/api.tests/api.tests.csproj --filter RetrievalEvalTests
+```
+
+It reads `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` from the environment or `.env` (read only, never applied to the process), needs the Cognitive Services OpenAI User role, and embeds about 30 short questions. It fails with every question that missed and what it got instead. When you add a chunk, add a question for it; when you rename or remove one, update the file (the offline test fails until you do).
 
 ## Conventions
 
