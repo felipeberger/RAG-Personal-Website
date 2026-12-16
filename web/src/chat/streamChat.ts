@@ -49,8 +49,8 @@ export async function streamChat(
   if (res.status === 429) {
     throw new ChatError('Too many questions in a short time. Wait a minute and try again.', 429);
   }
-  if (res.status === 400) {
-    throw new ChatError('That message was too long or the conversation got too big. Start a new chat.', 400);
+  if (res.status === 400 || res.status === 413) {
+    throw new ChatError('That message was too long or the conversation got too big. Start a new chat.', res.status);
   }
   if (!res.ok || !res.body) {
     throw new ChatError('The assistant is unavailable right now. Try again shortly.', res.status);

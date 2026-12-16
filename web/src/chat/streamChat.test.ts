@@ -206,6 +206,7 @@ describe('HTTP status', () => {
   it.each([
     [429, /too many questions/i],
     [400, /too long|too big/i],
+    [413, /too long|too big/i],
     [500, /unavailable/i],
     [502, /unavailable/i],
     [503, /unavailable/i],

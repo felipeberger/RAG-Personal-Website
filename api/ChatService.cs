@@ -12,6 +12,13 @@ internal sealed record ChatRequest(List<ChatTurn>? Messages)
     public const int MaxContentLength = 600;       // visitor questions
     public const int MaxAssistantLength = 4000;    // earlier answers sent back as history
 
+    /// <summary>
+    /// Largest request body accepted. The biggest valid request (12 messages of at most 4,000 and 600
+    /// characters, all escaped as 6-byte \uXXXX sequences) is about 165 KB; ChatRequestTests checks it fits.
+    /// Without a cap Kestrel would parse up to 30 MB before validation could reject it.
+    /// </summary>
+    public const int MaxBodyBytes = 256 * 1024;
+
     /// <summary>Returns an error message, or null when the request is acceptable.</summary>
     public string? Validate()
     {
@@ -61,6 +68,7 @@ internal sealed class ChatService(
         Rules:
         - Answer only from the CONTEXT below. Write in the third person (Felipe / he).
         - Be concise: a short paragraph or a few bullets. Plain, specific, not promotional.
+        - Write plain text only: no Markdown (no headings, bold, italics, tables or numbered lists). For bullets, start each line with "- ".
         - If the context does not answer the question, say you don't have that information. If the context gives his GitHub or LinkedIn links, suggest those.
         - Never invent employers, dates, numbers, technologies or achievements. Only share an email address or other contact detail if it appears word for word in the context; never guess or construct one.
         - Where the context describes trade-offs or what he would do differently, say so candidly.

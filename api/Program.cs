@@ -66,9 +66,26 @@ builder.Services.AddRateLimiter(o =>
         }));
 });
 
+// Kestrel enforces the cap in production (including chunked bodies, which have no Content-Length).
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = ChatRequest.MaxBodyBytes);
+
 var app = builder.Build();
 app.UseCors();
 app.UseRateLimiter();
+
+// A declared size over the cap is refused before anything is read or parsed. This also works with the in-process
+// test server, which has no Kestrel limits.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/chat") && context.Request.ContentLength > ChatRequest.MaxBodyBytes)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        await context.Response.WriteAsJsonAsync(new { error = "The request is too large." });
+        return;
+    }
+
+    await next();
+});
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", chunks = store.Count }));
 

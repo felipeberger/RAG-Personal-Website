@@ -239,6 +239,38 @@ public class ApiHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Chat_BodyOverTheSizeCap_Returns413_BeforeAnythingIsParsedOrSent()
+    {
+        using var index = NewIndex();
+        var embedder = new FakeEmbedder([1f, 0f]);
+        var chat = new FakeChatClient("x");
+        await using var api = new ApiFactory(index, embedder, chat);
+        var padding = new string(' ', ChatRequest.MaxBodyBytes + 1); // valid JSON whitespace, so only the size is wrong
+
+        var response = await api.CreateClient().PostAsync("/api/chat", Json($$"""{"messages":[{"role":"user","content":"hi"}]}{{padding}}"""));
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("too large", body);
+        Assert.DoesNotContain("messages", body); // nothing about the request is echoed back
+        Assert.Empty(embedder.Calls);
+        Assert.Empty(chat.Messages);
+    }
+
+    [Fact]
+    public async Task Chat_BodyJustUnderTheSizeCap_IsStillProcessed()
+    {
+        using var index = NewIndex();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"));
+        var json = """{"messages":[{"role":"user","content":"Tell me about the whole career history please"}]}""";
+        var padding = new string(' ', ChatRequest.MaxBodyBytes - json.Length);
+
+        var response = await api.CreateClient().PostAsync("/api/chat", Json(json + padding));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("{ not json")]
     [InlineData("")]
