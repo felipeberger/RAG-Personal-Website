@@ -73,7 +73,7 @@ internal sealed class Harness : IDisposable
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
-    public JsonElement ReadIndex() => JsonDocument.Parse(File.ReadAllText(OutPath)).RootElement;
+    public JsonElement ReadIndex() => JsonElement.Parse(File.ReadAllText(OutPath)).RootElement;
 
     public JsonElement IndexChunk(string id) =>
         ReadIndex().GetProperty("chunks").EnumerateArray().Single(c => c.GetProperty("id").GetString() == id);
