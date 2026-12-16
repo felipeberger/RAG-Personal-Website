@@ -94,7 +94,13 @@ public class EmbedInputEdgeCaseTests
         var plain = ChunkFactory.Valid("a");
         var decorated = plain with
         {
-            Tags = ["x"], Related = ["y"], Org = "Acme", Period = "2024", Source = "other", File = "f.json", Type = "project"
+            Tags = ["x"],
+            Related = ["y"],
+            Org = "Acme",
+            Period = "2024",
+            Source = "other",
+            File = "f.json",
+            Type = "project"
         };
 
         Assert.Equal(Program.EmbedInput(plain), Program.EmbedInput(decorated));

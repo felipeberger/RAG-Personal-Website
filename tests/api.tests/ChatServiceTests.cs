@@ -160,7 +160,11 @@ public class ExpandTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(10, i => i switch
         {
-            0 => ["c5"], 1 => ["c6"], 2 => ["c7"], 3 => ["c8"], _ => []
+            0 => ["c5"],
+            1 => ["c6"],
+            2 => ["c7"],
+            3 => ["c8"],
+            _ => []
         }));
 
         var result = ServiceFor(index).Expand(Hits(index, "c0", "c1", "c2", "c3"));

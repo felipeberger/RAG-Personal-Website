@@ -28,6 +28,11 @@ jobs:
       - name: Restore API tests
         run: dotnet restore tests/api.tests/api.tests.csproj
 
+      # Whitespace only (no .editorconfig, so the defaults apply). Fix locally with
+      # `dotnet format whitespace PersonalSite.slnx`.
+      - name: Check formatting
+        run: dotnet format whitespace PersonalSite.slnx --verify-no-changes
+
       - name: Build ingest tool
         run: dotnet build tools/ingest/Ingest.csproj --no-restore --configuration Release
 
