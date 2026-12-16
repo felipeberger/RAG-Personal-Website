@@ -1,6 +1,8 @@
-# AGENTS.md: tools/ingest/
+# AGENTS.md: RAG-ingest repo guide
 
-C# console tool that turns the chunk files in `data/` into `data/index.json`: it validates chunks, embeds `title + "\n" + text` with Azure OpenAI, and writes the index.
+This repo is a small RAG stack for a personal site: the chunk files in `data/`, the ingest tool (`tools/ingest/`) that embeds them into `data/index.json`, the API (`api/`) that loads that index to answer questions, the web app (`web/`), and the tests for all of them. This file is the single source of truth for behavior and contracts; `README.md` is only a quickstart.
+
+The ingest tool is a C# console app that turns the chunk files in `data/` into `data/index.json`: it validates chunks, embeds `title + "\n" + text` with Azure OpenAI, and writes the index.
 
 Reusable task skills for any agent (e.g. `grilling`, triggered by "grill me") are in [`SKILLS.md`](SKILLS.md) at the repo root. Read it when a request matches a skill's triggers.
 
@@ -20,21 +22,22 @@ dotnet test tests/api.tests/api.tests.csproj                          # API + in
 dotnet test PersonalSite.slnx                                         # everything (.NET)
 (cd web && npm test)                                                  # web app tests (Node 20.19+ or 22.12+)
 (cd web && npm run build)                                             # web type-check + production build
+dotnet format whitespace PersonalSite.slnx --verify-no-changes        # formatting check (CI runs it); drop the flag to fix
 ```
 
-Options: `--data`, `--out`, `--endpoint`, `--deployment`, `--dry-run`, `--force`, `--check`, `-v`/`--verbose`, `-h`/`--help`. `--check` is read-only and cannot be combined with `--dry-run` or `--force`. Each flag may appear once. A flag that takes a value (`--data`, `--out`, `--endpoint`, `--deployment`) must be followed by one; stray arguments, unknown, malformed and duplicate flags are errors (exit code 1, all problems listed).
+Options: `--data`, `--out`, `--endpoint`, `--deployment`, `--dry-run`, `--force`, `--check`, `-v`/`--verbose`, `-h`/`--help`. `--check` is read-only and cannot be combined with `--dry-run` or `--force`. `-v`/`--verbose` prints one line per chunk (`reuse <id> (<8 hex of hash>)` or `embed <id> (...)`) so you can see why a run costs money. Each flag may appear once. A flag that takes a value (`--data`, `--out`, `--endpoint`, `--deployment`) must be followed by one; stray arguments, unknown, malformed and duplicate flags are errors (exit code 1, all problems listed).
 
 Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (or the matching flags; flags win). The nearest `.env` file, searched upward from the current directory, is loaded first; real environment variables always win over it. A malformed `.env` (invalid or duplicate key) applies nothing and exits with code 1. Copy `.env.sample` to `.env` for local use; `.env` is git-ignored. Authentication is `DefaultAzureCredential` (`az login` locally). The account needs the Cognitive Services OpenAI User role.
 
 ## Structure
 
-- `tools/ingest/Ingest.cs`: the tool. `Main` loads `.env` and parses options, then calls `RunAsync`, which orchestrates small internal steps: `LoadChunks`, `Validate`, `LoadExisting`, `Plan` (what to reuse vs embed), `EmbedAsync` (batches), `CheckDimensions`, `WriteIndex` (atomic), plus `DescribeAzureFailure` (maps Azure errors to exit code 2). `--check` runs `ReadIndexFile` + `CheckIndex` instead of embedding. The embedder factory and output writers are injected into `RunAsync` so tests run the full pipeline without Azure. Also holds the record types (`RawChunk`, `Chunk`, `PendingChunk`, `IndexedChunk`, `IndexFile`, `Options`).
+- `tools/ingest/Ingest.cs`: the tool. `Main` loads `.env` and parses options, then calls `RunAsync`, which orchestrates small internal steps: `LoadChunks`, `Validate`, `LoadExisting`, `Plan` (what to reuse vs embed), `EmbedAsync` (batches), `CheckDimensions`, `IsUnchanged` (skips the write when the index on disk already says exactly this), `WriteIndex` (atomic), `WriteVerbosePlan` (`--verbose`), plus `DescribeAzureFailure` (maps Azure errors to exit code 2). `--check` runs `ReadIndexFile` + `CheckIndex` instead of embedding. The embedder factory and output writers are injected into `RunAsync` so tests run the full pipeline without Azure. Also holds the record types (`RawChunk`, `Chunk`, `PendingChunk`, `IndexedChunk`, `IndexFile`, `Options`).
 - `tools/ingest/DotEnv.cs`: minimal `.env` loader. It is also compiled into the API (`api/Api.csproj` links it), so changes affect both.
 - `tools/ingest/Ingest.csproj`: SDK-style project. Packages: `Azure.AI.OpenAI`, `Azure.Identity`, `Microsoft.Extensions.AI.OpenAI`. Internals are visible to `ingest.tests`.
 - `tests/ingest.tests/`: xUnit project (also uses Moq).
   - `IngestTests.cs`: options, hashing, `EmbedInput`, validation, loading, `LoadExisting` and Azure error mapping.
   - `PipelineTests.cs`: drives `RunAsync` end to end with a fake embedder (incremental reuse, removed chunks, `--force`, batching, dimension and atomic-write checks, exit codes).
-  - `CheckTests.cs`: `--check`.
+  - `CheckTests.cs`: `--check`, including the hash check when an endpoint and deployment are configured.
   - `EdgeCaseTests.cs`: `Validate` thresholds and whitespace/duplicate/related rules, `LoadChunks` (malformed content, BOM, ordering, ignored files, unreadable files) and `LoadExisting` (damaged indexes).
   - `HashAndPlanEdgeCaseTests.cs`: the pinned hash recipe, `EmbedInput`, `Plan`, `Build`, `EmbedAsync` batching, and `.env` parsing edge cases.
   - `DotEnvTests.cs`: the `.env` loader.
@@ -43,7 +46,7 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `HashRecipe_IsPinned` fixes the exact SHA-256 values. If it fails, the hash recipe changed and every stored vector is invalid: see "Ask first".
 - `tests/api.tests/`: xUnit project that references the API.
   - `IndexContractTests.cs`: loads the committed `data/index.json` through the API's real `KnowledgeStore` (dimensions, vectors, `related` ids, search, deployment matching `api/appsettings.json`) and pins the API's `IndexFile` / `IndexedChunk` JSON keys.
-  - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs`: unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
+  - `ChatRequestTests.cs`, `ChatServiceTests.cs` (`BuildQuery`, `BuildSystemPrompt`, `Expand`, `RetrieveAsync`, `StreamAnswerAsync`) and `KnowledgeStoreTests.cs` (including the startup validation: `KnowledgeStore` throws `InvalidDataException` naming the file and chunk for an index with no chunks, a non-positive dimension count, a null entry, a duplicate id or a vector whose length differs from `dimensions`): unit tests for the API logic, using `Helpers/Fakes.cs` (`TempIndex`, `FakeEmbedder`, `FakeChatClient`). No Azure access is needed.
   - `ApiHttpTests.cs`: the whole API over HTTP, in-process (`WebApplicationFactory<Program>` via `Helpers/ApiFactory.cs`; test-only package `Microsoft.AspNetCore.Mvc.Testing`). Only the two Azure clients are fakes. Covers `/health`, the exact Server-Sent Events format that `web/src/chat/streamChat.ts` parses (`sources`, `delta`, `done`, `error`), 400 and 502 mapping with no detail leaked, the rate limit (10 requests per minute), CORS, and the startup refusals (deployment mismatch, missing index). Each test builds its own factory, so rate-limit counters and settings never leak between tests. `Program.cs` also loads the nearest `.env`, but the factory's settings take priority, so the tests do not depend on it.
   - If you change the SSE wire format, update `ApiHttpTests` and `web/src/chat/streamChat.ts` together.
 - `web/src/**/*.test.ts(x)`: Vitest unit tests for the web app (the only added dev dependency is `vitest`; components are rendered with `react-dom/server`, so no DOM library is needed).
@@ -74,18 +77,19 @@ Output: `data/index.json` (committed; regenerate after editing chunks)
 ## CI
 
 GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are needed or available):
-- `build-and-test`: restore, build (Release) and test `ingest.tests` and `api.tests`.
+- `build-and-test`: restore, check formatting (`dotnet format whitespace PersonalSite.slnx --verify-no-changes`; no `.editorconfig`, so it checks the defaults), build (Release) and test `ingest.tests` and `api.tests`.
 - `web`: Node 22, `npm ci`, `npm test`, then `npm run build` (type-checks the app and the tests, then builds).
-- `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index.
+- `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index. CI runs `--check` with no endpoint or deployment configured, on purpose: it therefore does not verify the deployment name or the stored hashes. The deployment match is covered by `IndexContractTests.CommittedIndex_DeploymentMatchesTheApiDefaultConfiguration` (against `api/appsettings.json`, the single place the name lives). Locally, with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` set, `--check` also reports hashes that do not match them (for example after changing the endpoint).
 - Runs on push/PR to main, uses .NET 10 on ubuntu-24.04
 
 ## How it behaves (keep these properties)
 
-- **Validate before spending money.** Errors (duplicate or empty ids, empty title or text, invalid JSON, a chunk file that cannot be read) stop the run with exit code 1 before any Azure call. A damaged existing `index.json` (invalid JSON, a null or duplicate entry, unreadable) is never fatal: it is reported as a warning and everything is re-embedded. Warnings (very short or very long text, `related` ids that do not exist) do not stop it.
+- **Validate before spending money.** Errors (duplicate or empty ids, empty title or text, a `related` id that does not exist or is empty, invalid JSON, a chunk file that cannot be read) stop the run with exit code 1 before any Azure call, and also fail `--dry-run` and `--check`. A dangling `related` id is an error because the API silently drops it at query time and nobody reads CI warnings. A damaged existing `index.json` (invalid JSON, a null or duplicate entry, unreadable) is never fatal: it is reported as a warning and everything is re-embedded. Warnings (very short or very long text) do not stop it.
 - **Incremental.** A chunk is re-embedded only when its hash changes. The hash covers the endpoint, the deployment name and the embedded input (`title + text`). Changing `tags`, `related`, `org` or `period` must not trigger re-embedding.
   - The endpoint is included on purpose: a deployment name only identifies a model within one Azure resource, and two resources can back the same name with different models whose vectors are incompatible but have the same dimensions (the dimension check would not catch that).
   - The endpoint is compared as the raw string, so changing it (even a trailing slash or letter case) re-embeds every chunk. Use the same endpoint value everywhere you run ingest.
-- **Removed chunks disappear** from the index on the next run.
+- **Removed chunks disappear** from the index on the next run, and the run reports how many (also with `--force`).
+- **No-op runs write nothing.** When nothing is embedded or removed and the index on disk already holds exactly what would be written (deployment, dimensions, every chunk field and vector, same order), the run prints "Index already up to date; nothing written." and leaves the file byte-identical, `createdUtc` included. Any metadata or order change still rewrites it. `--force` always writes.
 - **Atomic write.** Write to `index.json.tmp`, then move over the real file. A failed run leaves the existing index untouched and no `.tmp` behind; the index is only written once every embedding succeeded.
 - **Consistent vectors.** All vectors must have the same dimension, otherwise fail with exit code 1 and suggest `--force`.
 - **Exit codes:** `0` success, `1` validation, config or command-line error (including an inconsistent vector size), `2` Azure failure: authentication, a request error (HTTP status), an unreachable endpoint, a response with the wrong number of embeddings, or a `200` response that is not valid embeddings JSON (for example a captive-portal page). Any other exception is a bug and is not swallowed.
@@ -106,5 +110,5 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 
 ## Before finishing
 
-Run `dotnet build`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you touched `web/`, also run `npm test` and `npm run build` there. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
+Run `dotnet build`, `dotnet format whitespace PersonalSite.slnx --verify-no-changes`, `dotnet test PersonalSite.slnx`, and `--dry-run` and `--check` against `data/`. If you touched `web/`, also run `npm test` and `npm run build` there. If you changed the index format, also run the tool for real and confirm the API still loads the result (`tests/api.tests` does this for the committed index).
 If `title`, `text`, `tags`, `related`, `org`, `period`, `source` or `type` of any chunk changed, or a chunk file was renamed, added or removed, re-run ingest and commit `data/index.json` in the same commit. `--check` (and CI) fails until you do. Only chunks whose title or text changed are re-embedded, so metadata-only edits cost no Azure calls but still need the regenerated index.
