@@ -89,6 +89,18 @@ swa_state=$(az rest --method get --url "https://management.azure.com$swa_id?api-
   die "Static Web App $SWA must be unlinked and use the deployment-token policy (found: $swa_state)"
 note "Static Web App $SWA is unlinked and uses the deployment token"
 
+# A subscription must have each resource provider registered before it can use it; a brand-new one often has
+# Microsoft.Insights (diagnostic settings) missing. Registering is free and harmless.
+step "Resource providers"
+for provider in Microsoft.Web Microsoft.OperationalInsights Microsoft.Insights Microsoft.CognitiveServices Microsoft.Authorization; do
+  state=$(az provider show -n "$provider" --query registrationState -o tsv 2>/dev/null || true)
+  if [ "$state" = "Registered" ]; then
+    note "$provider registered"
+  else
+    run az provider register --namespace "$provider" --wait
+  fi
+done
+
 webapp_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/sites/$app"
 workspace_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.OperationalInsights/workspaces/$WORKSPACE"
 

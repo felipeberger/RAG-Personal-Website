@@ -18,10 +18,13 @@ public partial class ProvisionScriptTests
     private static string ScriptPath => RepoPaths.Combine("scripts", "provision-azure.sh");
 
     // A change is any az command that creates, sets, assigns, updates or deletes something.
-    [GeneratedRegex(@"\b(create|set|assign|update|delete)\b")]
+    [GeneratedRegex(@"\b(create|set|assign|update|delete|register)\b")]
     private static partial Regex ChangeCommand();
 
-    private static async Task<(ScriptResult Result, string[] Calls)> RunAsync(string swaState, params string[] args)
+    private static Task<(ScriptResult Result, string[] Calls)> RunAsync(string swaState, params string[] args) =>
+        RunWithProvidersAsync(swaState, "Registered", args);
+
+    private static async Task<(ScriptResult Result, string[] Calls)> RunWithProvidersAsync(string swaState, string providerState, string[] args)
     {
         var dir = Directory.CreateTempSubdirectory("provision-test-").FullName;
         try
@@ -38,6 +41,7 @@ public partial class ProvisionScriptTests
             start.Environment["PATH"] = dir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
             start.Environment["AZ_LOG"] = log;
             start.Environment["SWA_STATE"] = swaState;
+            start.Environment["PROVIDER_STATE"] = providerState;
 
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
@@ -126,6 +130,40 @@ public partial class ProvisionScriptTests
     }
 
     [RequiresBashAndCurlFact]
+    public async Task Run_RegistersEveryProviderThatIsNotRegistered_BeforeUsingIt()
+    {
+        var (result, calls) = await RunWithProvidersAsync(UnlinkedWithToken, "NotRegistered", ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        foreach (var provider in new[] { "Microsoft.Web", "Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.CognitiveServices", "Microsoft.Authorization" })
+            Assert.Contains($"provider register --namespace {provider} --wait", calls);
+
+        // Registering comes before the first resource is created (the console-log setting needs Microsoft.Insights).
+        var firstRegister = Array.FindIndex(calls, c => c.StartsWith("provider register", StringComparison.Ordinal));
+        var firstCreate = Array.FindIndex(calls, c => c.Contains(" create ", StringComparison.Ordinal) && !c.StartsWith("provider", StringComparison.Ordinal));
+        Assert.InRange(firstRegister, 0, firstCreate - 1);
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task Run_LeavesRegisteredProvidersAlone()
+    {
+        var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.DoesNotContain(calls, c => c.StartsWith("provider register", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task DryRun_PrintsProviderRegistrationButDoesNotDoIt()
+    {
+        var (result, calls) = await RunWithProvidersAsync(UnlinkedWithToken, "NotRegistered", ["--app", "my-api", "--dry-run"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("+ az provider register --namespace Microsoft.Insights --wait", result.Output, StringComparison.Ordinal);
+        Assert.Empty(Changes(calls));
+    }
+
+    [RequiresBashAndCurlFact]
     public async Task Run_MakesTheAgreedChanges()
     {
         var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
@@ -206,6 +244,7 @@ public partial class ProvisionScriptTests
           "cognitiveservices account show"*"--query id"*) echo /subscriptions/sub-1/resourceGroups/rg-personal-site/providers/Microsoft.CognitiveServices/accounts/fberger-personal-oai ;;
           "cognitiveservices account show"*"properties.endpoint"*) echo https://oai.example/ ;;
           "rest "*) printf '%s\n' "$SWA_STATE" ;;
+          "provider show"*) echo "$PROVIDER_STATE" ;;
           *"identity show"*) echo principal-1 ;;
           "ad app list"*) if grep -q "^ad app create" "$AZ_LOG"; then echo app-1; fi ;;
           "ad sp list"*) if grep -q "^ad sp create" "$AZ_LOG"; then echo sp-1; fi ;;
