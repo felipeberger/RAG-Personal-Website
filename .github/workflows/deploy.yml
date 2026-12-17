@@ -1,0 +1,299 @@
+name: Deploy
+
+# Deploys the API (App Service) and the web app (Static Web Apps) after CI succeeded on main.
+#
+# INERT BY DEFAULT: every job hangs off `gate`, which only runs when the repository variable DEPLOY_ENABLED is
+# 'true'. Until the owner has created the Azure resources and set the variables (see "Deployment" in AGENTS.md),
+# each push to main shows one skipped run of this workflow and nothing else happens. A `workflow_run` workflow always
+# runs the copy on main, so its first real run can only happen after it has been merged.
+#
+# Rollback: Actions > Deploy > Run workflow, `ref` = an earlier commit on main that passed CI.
+#
+# No secrets: Azure sign-in is OIDC (azure/login, ids from repository variables). Static Web Apps cannot be
+# deployed to with OIDC alone, so the deploy job reads its deployment token from Azure at run time (after the OIDC
+# login), masks it and passes it to the action in the same job. It is never stored in GitHub.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA, tag or branch on main to deploy (empty = tip of main). It must have passed CI.
+        required: false
+        type: string
+      chat_probe:
+        description: Also ask one real question through /api/chat (one model call; proves the managed identity works)
+        required: false
+        type: boolean
+        default: false
+
+# Read-only by default; the deploy job adds id-token: write for itself only.
+permissions:
+  contents: read
+
+# Actions are pinned to a commit SHA (the tag is in the comment); Dependabot keeps both up to date.
+jobs:
+  gate:
+    name: Decide what to deploy
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proceed: ${{ steps.pick.outputs.proceed }}
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Check configuration and pick the commit
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_REF: ${{ inputs.ref }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          API_APP_NAME: ${{ vars.API_APP_NAME }}
+          API_URL: ${{ vars.API_URL }}
+          SWA_NAME: ${{ vars.SWA_NAME }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          set -euo pipefail
+
+          missing=""
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP \
+                      API_APP_NAME API_URL SWA_NAME SITE_URL; do
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::DEPLOY_ENABLED is true but these repository variables are empty:$missing"
+            exit 1
+          fi
+
+          main_tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          if [ "$EVENT" = workflow_dispatch ]; then
+            ref=${INPUT_REF:-main}
+            if ! [[ $ref =~ ^[A-Za-z0-9._/-]{1,100}$ ]]; then
+              echo "::error::'$ref' is not a plain commit SHA, tag or branch name"
+              exit 1
+            fi
+            sha=$(gh api "repos/$REPO/commits/$ref" --jq .sha)
+          else
+            sha=$RUN_SHA
+          fi
+
+          if [ "$sha" != "$main_tip" ]; then
+            if [ "$EVENT" != workflow_dispatch ]; then
+              echo "::notice::$sha is no longer the tip of main ($main_tip); the newer commit's own run deploys it."
+              echo "proceed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            status=$(gh api "repos/$REPO/compare/$sha...$main_tip" --jq .status)
+            if [ "$status" != ahead ]; then
+              echo "::error::$sha is not an ancestor of main (compare status: $status)"
+              exit 1
+            fi
+          fi
+
+          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" --jq .total_count)
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::CI has no successful run for $sha, so it will not be deployed"
+            exit 1
+          fi
+
+          echo "Deploying $sha"
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build-api:
+    name: Build API package
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # The SDK version is pinned in global.json, so CI and local builds use the same analyzers.
+          global-json-file: global.json
+
+      # Framework-dependent publish (App Service on Linux provides the .NET 10 runtime). Api.csproj copies
+      # data/index.json into data/ of the publish output.
+      - name: Publish
+        run: dotnet publish api/Api.csproj --configuration Release --output "$RUNNER_TEMP/api" -p:UseAppHost=false
+
+      - name: Check the package and zip it
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/api/api.dll"
+          cmp data/index.json "$RUNNER_TEMP/api/data/index.json"
+          (cd "$RUNNER_TEMP/api" && zip -qr ../api.zip .)
+          unzip -l "$RUNNER_TEMP/api.zip" | grep -E ' (api\.dll|data/index\.json)$'
+
+      - name: Upload API package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-package
+          path: ${{ runner.temp }}/api.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  build-web:
+    name: Build web app
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Both values are build-time only: the API origin becomes the CSP's connect-src, the site origin the
+      # canonical link and og:url. A bad value fails the build (see web/src/hosting/origin.ts).
+      - name: Build
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+          VITE_SITE_URL: ${{ vars.SITE_URL }}
+        run: npm run build
+
+      - name: Check the generated hosting config
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          set -euo pipefail
+          jq -e --arg api "${API_URL%/}" '.globalHeaders["Content-Security-Policy"] | contains($api)' dist/staticwebapp.config.json
+          grep -q 'rel="canonical"' dist/index.html
+
+      - name: Upload web app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy and smoke-check
+    needs: [gate, build-api, build-web]
+    runs-on: ubuntu-24.04
+    # Longer than the other jobs: two deployments plus smoke checks that retry while the API restarts.
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP: ${{ vars.API_APP_NAME }}
+      SWA_NAME: ${{ vars.SWA_NAME }}
+      API_URL: ${{ vars.API_URL }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      # Optional: check the *.azurestaticapps.net address before DNS for the custom domain exists.
+      SMOKE_SITE_URL: ${{ vars.SMOKE_SITE_URL || vars.SITE_URL }}
+      CHAT_PROBE: ${{ inputs.chat_probe && 'true' || 'false' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download API package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-package
+          path: ${{ runner.temp }}/api-package
+
+      - name: Download web app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web-dist
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check the package and the App Service
+        run: |
+          set -euo pipefail
+          unzip -p "$RUNNER_TEMP/api-package/api.zip" data/index.json | cmp - data/index.json
+          echo "CHUNKS=$(jq '.chunks | length' data/index.json)" >> "$GITHUB_ENV"
+          test "$(az webapp show --resource-group "$RG" --name "$API_APP" --query httpsOnly --output tsv)" = true
+
+      - name: Deploy API
+        run: |
+          az webapp deploy --resource-group "$RG" --name "$API_APP" \
+            --src-path "$RUNNER_TEMP/api-package/api.zip" --type zip --clean true --restart true
+
+      - name: Smoke-check API
+        run: bash scripts/smoke-check.sh --api "$API_URL" --origin "$SITE_URL" --expect-chunks "$CHUNKS"
+
+      - name: Get the Static Web Apps deployment token
+        id: swa-token
+        run: |
+          set -euo pipefail
+          token=$(az staticwebapp secrets list --name "$SWA_NAME" --resource-group "$RG" --query properties.apiKey --output tsv)
+          if [ -z "$token" ]; then echo "::error::No deployment token returned for $SWA_NAME"; exit 1; fi
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy web app
+        uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1 # branch v1 head (2024-09-11): the v1 tag is older and lacks production_branch; Dependabot cannot bump a branch, so update it by hand
+        with:
+          action: upload
+          azure_static_web_apps_api_token: ${{ steps.swa-token.outputs.token }}
+          app_location: web-dist
+          skip_app_build: true
+          skip_api_build: true
+          production_branch: main
+
+      - name: Smoke-check API and site
+        run: |
+          set -euo pipefail
+          args=(--api "$API_URL" --site "$SMOKE_SITE_URL" --origin "$SITE_URL" --dist web-dist --expect-chunks "$CHUNKS")
+          if [ "$CHAT_PROBE" = true ]; then args+=(--chat-probe); fi
+          bash scripts/smoke-check.sh "${args[@]}"
