@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# Creates the Azure resources the API needs, and the identity the deploy workflow signs in with (owner checklist
+# items 1, 2 and 4 in AGENTS.md, "Deploy workflow"). Run it yourself, signed in with `az login`, as an Owner of the
+# subscription. Nothing in CI calls it.
+#
+#   scripts/provision-azure.sh --app my-unique-api-name --dry-run   # reads Azure, prints every change, makes none
+#   scripts/provision-azure.sh --app my-unique-api-name             # makes the changes
+#
+# Safe to run again: a resource that already exists is left alone. It does NOT create or touch the Static Web App
+# (made by hand, see the checklist), the OpenAI resource, the budget, DNS, the GitHub environment or its variables
+# (it prints the variables at the end), and it never sets DEPLOY_ENABLED.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: provision-azure.sh --app NAME [--dry-run]
+
+  --app NAME   App Service name; becomes NAME.azurewebsites.net, so it must be globally unique
+               (lowercase letters, digits and hyphens)
+  --dry-run    read from Azure and print every change instead of making it
+  -h, --help   show this help
+
+Names can be overridden with environment variables: RG, LOCATION, PLAN, WORKSPACE, SWA, OPENAI, SITE_URL,
+GH_REPO, DEPLOY_APP.
+EOF
+}
+
+RG=${RG:-rg-personal-site}
+LOCATION=${LOCATION:-australiaeast}
+PLAN=${PLAN:-plan-personal-site}
+WORKSPACE=${WORKSPACE:-log-personal-site}
+SWA=${SWA:-felipe-berger-website}
+OPENAI=${OPENAI:-fberger-personal-oai}
+SITE_URL=${SITE_URL:-https://felipeberger.dev}
+GH_REPO=${GH_REPO:-felipeberger/RAG-Personal-Website}
+DEPLOY_APP=${DEPLOY_APP:-sp-personal-site-deploy}
+EMBEDDING_DEPLOYMENT=text-embedding-3-small
+CHAT_DEPLOYMENT=chat
+SWA_ROLE="Personal site Static Web App token reader"
+
+app="" dry_run=false
+
+die() { printf 'error: %s\n' "$1" >&2; exit 2; }
+step() { printf '\n== %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h | --help) usage; exit 0 ;;
+    --dry-run) dry_run=true; shift ;;
+    --app)
+      [ $# -ge 2 ] || die "--app needs a value"
+      app=$2
+      shift 2
+      ;;
+    *) die "unknown argument '$1' (see --help)" ;;
+  esac
+done
+[ -n "$app" ] || die "--app is required (see --help)"
+[[ $app =~ ^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$ ]] || die "--app must be lowercase letters, digits and hyphens (got '$app')"
+command -v az >/dev/null || die "the Azure CLI (az) is not installed"
+
+# run COMMAND...: runs a change, or only prints it with --dry-run. Reads call az directly.
+run() {
+  if $dry_run; then
+    printf '   + %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+# --- Preconditions (reads only) -------------------------------------------------------------------------------
+
+step "Checking the existing resources"
+sub=$(az account show --query id -o tsv 2>/dev/null) || die "not signed in: run 'az login'"
+tenant=$(az account show --query tenantId -o tsv)
+note "subscription $sub"
+az group show -n "$RG" >/dev/null 2>&1 || die "resource group $RG does not exist"
+openai_id=$(az cognitiveservices account show -g "$RG" -n "$OPENAI" --query id -o tsv 2>/dev/null) ||
+  die "OpenAI resource $OPENAI not found in $RG"
+openai_endpoint=$(az cognitiveservices account show -g "$RG" -n "$OPENAI" --query properties.endpoint -o tsv)
+note "OpenAI endpoint $openai_endpoint"
+
+swa_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/staticSites/$SWA"
+swa_state=$(az rest --method get --url "https://management.azure.com$swa_id?api-version=2023-12-01" \
+  --query "[properties.deploymentAuthPolicy, properties.repositoryUrl || 'none']" -o tsv 2>/dev/null | paste -sd' ') ||
+  die "Static Web App $SWA not found in $RG: create it first (see the owner checklist)"
+[ "$swa_state" = "DeploymentToken none" ] ||
+  die "Static Web App $SWA must be unlinked and use the deployment-token policy (found: $swa_state)"
+note "Static Web App $SWA is unlinked and uses the deployment token"
+
+webapp_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/sites/$app"
+workspace_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.OperationalInsights/workspaces/$WORKSPACE"
+
+# --- Azure resources ------------------------------------------------------------------------------------------
+
+step "Log Analytics workspace $WORKSPACE (30 days)"
+if az monitor log-analytics workspace show -g "$RG" -n "$WORKSPACE" >/dev/null 2>&1; then
+  note "exists"
+else
+  run az monitor log-analytics workspace create -g "$RG" -n "$WORKSPACE" -l "$LOCATION" --retention-time 30 -o none
+fi
+
+step "App Service plan $PLAN (Linux, B1, one instance)"
+if az appservice plan show -g "$RG" -n "$PLAN" >/dev/null 2>&1; then
+  note "exists"
+else
+  run az appservice plan create -g "$RG" -n "$PLAN" -l "$LOCATION" --is-linux --sku B1 --number-of-workers 1 -o none
+fi
+
+step "Web app $app (.NET 10, HTTPS only, no slots)"
+if az webapp show -g "$RG" -n "$app" >/dev/null 2>&1; then
+  note "exists"
+else
+  run az webapp create -g "$RG" -p "$PLAN" -n "$app" --runtime "DOTNETCORE:10.0" --https-only true -o none
+fi
+run az webapp config set -g "$RG" -n "$app" --always-on true --min-tls-version 1.2 --ftps-state Disabled \
+  --http20-enabled true -o none
+run az webapp identity assign -g "$RG" -n "$app" -o none
+
+step "App settings (no secrets; AllowedHosts lists only the default host name)"
+run az webapp config appsettings set -g "$RG" -n "$app" -o none --settings \
+  "AzureOpenAI__Endpoint=$openai_endpoint" \
+  "AzureOpenAI__EmbeddingDeployment=$EMBEDDING_DEPLOYMENT" \
+  "AzureOpenAI__ChatDeployment=$CHAT_DEPLOYMENT" \
+  "AzureOpenAI__AllowedOrigins__0=$SITE_URL" \
+  "Hosting__TrustForwardedHeaders=true" \
+  "AllowedHosts=$app.azurewebsites.net"
+
+step "Console logs to the workspace (no Application Insights)"
+if az monitor diagnostic-settings show --name console-logs --resource "$webapp_id" >/dev/null 2>&1; then
+  note "exists"
+else
+  run az monitor diagnostic-settings create --name console-logs --resource "$webapp_id" --workspace "$workspace_id" \
+    --logs '[{"category":"AppServiceConsoleLogs","enabled":true}]' -o none
+fi
+
+# assign_role PRINCIPAL_ID ROLE SCOPE: grants a service principal a role unless it already has it.
+assign_role() {
+  local principal=$1 role=$2 scope=$3 existing
+  existing=$(az role assignment list --assignee-object-id "$principal" --role "$role" --scope "$scope" \
+    --query "[0].id" -o tsv 2>/dev/null || true)
+  if [ -n "$existing" ]; then
+    note "$role already assigned"
+  else
+    run az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+      --role "$role" --scope "$scope" -o none
+  fi
+}
+
+step "The web app's managed identity may call the OpenAI deployments"
+if $dry_run && ! az webapp show -g "$RG" -n "$app" >/dev/null 2>&1; then
+  api_principal="<principal-id-of-$app>"
+else
+  api_principal=$(az webapp identity show -g "$RG" -n "$app" --query principalId -o tsv)
+fi
+assign_role "$api_principal" "Cognitive Services OpenAI User" "$openai_id"
+
+# --- The identity GitHub Actions signs in with (OIDC, no client secret) ---------------------------------------
+
+step "Entra app registration $DEPLOY_APP with a federated credential (no secret)"
+client_id=$(az ad app list --display-name "$DEPLOY_APP" --query "[0].appId" -o tsv)
+if [ -n "$client_id" ]; then
+  note "app registration exists ($client_id)"
+else
+  if $dry_run; then
+    client_id="<client-id>"
+  fi
+  run az ad app create --display-name "$DEPLOY_APP" -o none
+  if ! $dry_run; then
+    client_id=$(az ad app list --display-name "$DEPLOY_APP" --query "[0].appId" -o tsv)
+  fi
+fi
+if [ "$client_id" != "<client-id>" ] && [ -n "$(az ad sp list --filter "appId eq '$client_id'" --query "[0].id" -o tsv)" ]; then
+  note "service principal exists"
+else
+  run az ad sp create --id "$client_id" -o none
+fi
+if [ "$client_id" != "<client-id>" ] &&
+  [ -n "$(az ad app federated-credential list --id "$client_id" --query "[?name=='github-production'].name" -o tsv)" ]; then
+  note "federated credential exists"
+else
+  credential=$(printf '{"name":"github-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:%s:environment:production","audiences":["api://AzureADTokenExchange"]}' "$GH_REPO")
+  run az ad app federated-credential create --id "$client_id" --parameters "$credential" -o none
+fi
+if [ "$client_id" = "<client-id>" ]; then
+  deploy_principal="<service-principal-object-id>"
+else
+  deploy_principal=$(az ad sp list --filter "appId eq '$client_id'" --query "[0].id" -o tsv)
+fi
+
+step "Roles for the deploy identity: only the web app and the Static Web App token"
+assign_role "$deploy_principal" "Website Contributor" "$webapp_id"
+if [ -n "$(az role definition list --custom-role-only true --name "$SWA_ROLE" --query "[0].name" -o tsv)" ]; then
+  note "custom role '$SWA_ROLE' exists"
+else
+  role_json=$(printf '{"Name":"%s","IsCustom":true,"Description":"Read the Static Web App and list its deployment token. Used by the deploy workflow.","Actions":["Microsoft.Web/staticSites/read","Microsoft.Web/staticSites/listSecrets/action"],"NotActions":[],"AssignableScopes":["%s"]}' "$SWA_ROLE" "$swa_id")
+  run az role definition create --role-definition "$role_json" -o none
+fi
+assign_role "$deploy_principal" "$SWA_ROLE" "$swa_id"
+
+# --- What is left for the owner -------------------------------------------------------------------------------
+
+step "Done. Set these GitHub repository variables (Settings > Secrets and variables > Actions > Variables)"
+cat <<EOF
+   AZURE_CLIENT_ID=$client_id
+   AZURE_TENANT_ID=$tenant
+   AZURE_SUBSCRIPTION_ID=$sub
+   AZURE_RESOURCE_GROUP=$RG
+   API_APP_NAME=$app
+   API_URL=https://$app.azurewebsites.net
+   SWA_NAME=$SWA
+   SITE_URL=$SITE_URL
+   (and DEPLOY_ENABLED=true last, when you are ready)
+
+Not done by this script: the GitHub 'production' environment, the budget alert, tokens-per-minute quotas,
+and the first deploy. Role assignments can take a few minutes to take effect.
+EOF

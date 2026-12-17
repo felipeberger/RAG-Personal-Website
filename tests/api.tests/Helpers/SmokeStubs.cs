@@ -16,13 +16,23 @@ internal sealed class RequiresBashAndCurlFactAttribute : FactAttribute
 {
     public RequiresBashAndCurlFactAttribute()
     {
-        if (!OnPath("bash") || !OnPath("curl")) Skip = "scripts/smoke-check.sh needs bash and curl on the PATH.";
+        if (!OnPath("bash") || !OnPath("curl")) Skip = "the scripts under test need bash and curl on the PATH.";
     }
 
-    private static bool OnPath(string program) =>
+    internal static bool OnPath(string program) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Any(dir => File.Exists(Path.Combine(dir, program)));
+}
+
+/// <summary>The same skip rule for data-driven tests.</summary>
+internal sealed class RequiresBashAndCurlTheoryAttribute : TheoryAttribute
+{
+    public RequiresBashAndCurlTheoryAttribute()
+    {
+        if (!RequiresBashAndCurlFactAttribute.OnPath("bash") || !RequiresBashAndCurlFactAttribute.OnPath("curl"))
+            Skip = "the scripts under test need bash and curl on the PATH.";
+    }
 }
 
 internal sealed record ScriptResult(int ExitCode, string Output, string Error)
