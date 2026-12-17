@@ -8,7 +8,7 @@
     "period": null,
     "tags": ["salary", "compensation", "pay", "contact", "recruiters", "hiring"],
     "related": ["personal-availability"],
-    "text": "Felipe's salary expectations are not listed on his website. Recruiters and employers who want to discuss salary or compensation can contact Felipe directly by email at felipecberger@gmail.com, and he is happy to talk it through with them."
+    "text": "Felipe's salary expectations are not listed on his website. Recruiters and employers who want to discuss salary or compensation can contact Felipe directly by email at contact@felipeberger.dev, and he is happy to talk it through with them."
   },
   {
     "id": "personal-location",
@@ -30,7 +30,7 @@
     "period": null,
     "tags": ["availability", "job-search", "open-to-work", "start-date", "contact", "hiring", "recruiters"],
     "related": ["personal-role-preferences", "personal-salary"],
-    "text": "Felipe is currently looking for new opportunities. Employers and recruiters who want to confirm his availability or discuss a start date can email him at felipecberger@gmail.com."
+    "text": "Felipe is currently looking for new opportunities. Employers and recruiters who want to confirm his availability or discuss a start date can email him at contact@felipeberger.dev."
   },
   {
     "id": "personal-role-preferences",

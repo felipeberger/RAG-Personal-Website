@@ -21,7 +21,7 @@ export const cv = {
   links: {
     github: 'https://github.com/felipeberger',
     linkedin: 'https://linkedin.com/in/felipe-berger',
-    email: 'felipecberger@gmail.com',
+    email: 'contact@felipeberger.dev',
   },
   summary:
     'Product-minded software engineer with 4+ years of experience designing, building and maintaining backend services, APIs, third-party integrations and data-intensive systems. Experienced in Ruby on Rails, PostgreSQL and production debugging, with a focus on reliability, performance, testing and maintainable architecture. Has taken features from customer research through to production, and supported systems used by 150k+ users while working directly with users and stakeholders to solve complex problems.',
