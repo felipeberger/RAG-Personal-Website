@@ -21,7 +21,7 @@ Usage: provision-azure.sh --app NAME [--dry-run]
   -h, --help   show this help
 
 Names can be overridden with environment variables: RG, LOCATION, PLAN, WORKSPACE, SWA, OPENAI, SITE_URL,
-GH_REPO, DEPLOY_APP.
+GH_REPO, DEPLOY_APP, ROLE_RETRY_DELAY (seconds between role-assignment retries, default 15).
 EOF
 }
 
@@ -34,6 +34,7 @@ OPENAI=${OPENAI:-fberger-personal-oai}
 SITE_URL=${SITE_URL:-https://felipeberger.dev}
 GH_REPO=${GH_REPO:-felipeberger/RAG-Personal-Website}
 DEPLOY_APP=${DEPLOY_APP:-sp-personal-site-deploy}
+ROLE_RETRY_DELAY=${ROLE_RETRY_DELAY:-15}
 EMBEDDING_DEPLOYMENT=text-embedding-3-small
 CHAT_DEPLOYMENT=chat
 SWA_ROLE="Personal site Static Web App token reader"
@@ -147,17 +148,27 @@ else
     --logs '[{"category":"AppServiceConsoleLogs","enabled":true}]' -o none
 fi
 
-# assign_role PRINCIPAL_ID ROLE SCOPE: grants a service principal a role unless it already has it.
+# assign_role PRINCIPAL_ID ROLE SCOPE: grants a service principal a role unless it already has it. A role or a
+# service principal created a moment ago is not always visible yet ("Role '...' doesn't exist", "Principal ... does
+# not exist"), so a failed assignment is retried for about two minutes before the script gives up.
 assign_role() {
-  local principal=$1 role=$2 scope=$3 existing
+  local principal=$1 role=$2 scope=$3 existing attempt=1
   existing=$(az role assignment list --assignee-object-id "$principal" --role "$role" --scope "$scope" \
     --query "[0].id" -o tsv 2>/dev/null || true)
   if [ -n "$existing" ]; then
     note "$role already assigned"
-  else
-    run az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
-      --role "$role" --scope "$scope" -o none
+    return 0
   fi
+  until run az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+    --role "$role" --scope "$scope" -o none; do
+    if [ "$attempt" -ge 8 ]; then
+      printf 'error: could not assign %s after %d attempts\n' "$role" "$attempt" >&2
+      return 1
+    fi
+    note "not visible yet, trying again in ${ROLE_RETRY_DELAY}s ($attempt of 8)"
+    sleep "$ROLE_RETRY_DELAY"
+    attempt=$((attempt + 1))
+  done
 }
 
 step "The web app's managed identity may call the OpenAI deployments"

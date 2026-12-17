@@ -24,7 +24,11 @@ public partial class ProvisionScriptTests
     private static Task<(ScriptResult Result, string[] Calls)> RunAsync(string swaState, params string[] args) =>
         RunWithProvidersAsync(swaState, "Registered", args);
 
-    private static async Task<(ScriptResult Result, string[] Calls)> RunWithProvidersAsync(string swaState, string providerState, string[] args)
+    private static Task<(ScriptResult Result, string[] Calls)> RunWithProvidersAsync(string swaState, string providerState, string[] args) =>
+        RunWithEnvironmentAsync(swaState, providerState, new Dictionary<string, string>(), args);
+
+    /// <param name="extraEnvironment">Switches for the stub az (for example how many role assignments fail first).</param>
+    private static async Task<(ScriptResult Result, string[] Calls)> RunWithEnvironmentAsync(string swaState, string providerState, Dictionary<string, string> extraEnvironment, string[] args)
     {
         var dir = Directory.CreateTempSubdirectory("provision-test-").FullName;
         try
@@ -42,6 +46,9 @@ public partial class ProvisionScriptTests
             start.Environment["AZ_LOG"] = log;
             start.Environment["SWA_STATE"] = swaState;
             start.Environment["PROVIDER_STATE"] = providerState;
+            start.Environment["ROLE_RETRY_DELAY"] = "0";
+            start.Environment["ROLE_FAILURES_DIR"] = dir;
+            foreach (var (key, value) in extraEnvironment) start.Environment[key] = value;
 
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
@@ -127,6 +134,27 @@ public partial class ProvisionScriptTests
         Assert.Contains("+ az webapp create", result.Output, StringComparison.Ordinal);
         Assert.Contains("+ az role definition create", result.Output, StringComparison.Ordinal);
         Assert.Contains("+ az ad app federated-credential create", result.Output, StringComparison.Ordinal);
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task RoleAssignmentThatIsNotVisibleYet_IsRetriedUntilItWorks()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["ROLE_NOT_VISIBLE_TIMES"] = "3" }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("not visible yet", result.Output, StringComparison.Ordinal);
+        // The first assignment failed three times, then worked; the other two were made once each.
+        Assert.Equal(3 + 3, calls.Count(c => c.StartsWith("role assignment create", StringComparison.Ordinal)));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task RoleAssignmentThatNeverWorks_StopsWithAnError()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["ROLE_NOT_VISIBLE_TIMES"] = "100" }, ["--app", "my-api"]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("could not assign Cognitive Services OpenAI User after 8 attempts", result.Error, StringComparison.Ordinal);
+        Assert.Equal(8, calls.Count(c => c.StartsWith("role assignment create", StringComparison.Ordinal)));
     }
 
     [RequiresBashAndCurlFact]
@@ -245,6 +273,15 @@ public partial class ProvisionScriptTests
           "cognitiveservices account show"*"properties.endpoint"*) echo https://oai.example/ ;;
           "rest "*) printf '%s\n' "$SWA_STATE" ;;
           "provider show"*) echo "$PROVIDER_STATE" ;;
+          "role assignment create"*)
+            # ROLE_NOT_VISIBLE_TIMES=n makes the first n role assignments fail, like a role created a moment ago.
+            done_count=$(cat "$ROLE_FAILURES_DIR/failed" 2>/dev/null || echo 0)
+            if [ "$done_count" -lt "${ROLE_NOT_VISIBLE_TIMES:-0}" ]; then
+              echo $((done_count + 1)) > "$ROLE_FAILURES_DIR/failed"
+              echo "(RoleDefinitionDoesNotExist) Role does not exist" >&2
+              exit 1
+            fi
+            ;;
           *"identity show"*) echo principal-1 ;;
           "ad app list"*) if grep -q "^ad app create" "$AZ_LOG"; then echo app-1; fi ;;
           "ad sp list"*) if grep -q "^ad sp create" "$AZ_LOG"; then echo sp-1; fi ;;
