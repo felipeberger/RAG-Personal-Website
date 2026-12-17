@@ -58,7 +58,7 @@
     "id": "cardcastle-rust-migration",
     "source": "software-cv",
     "type": "experience",
-    "title": "CardCastle: migrating a background job to a Rust microservice",
+    "title": "CardCastle: professional Rust experience, migrating a background job to a Rust microservice",
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["rust", "microservice", "background-jobs", "migration", "performance"],
@@ -110,6 +110,17 @@
     "text": "At CardCastle, Felipe extended an event-driven integration, built on webhooks, with payment providers, Stripe and PayPal, as part of his backend work on the platform's third-party integrations."
   },
   {
+    "id": "software-career-progression",
+    "source": "software-cv",
+    "type": "summary",
+    "title": "Who Felipe worked for before CardCastle: his previous employers and software career timeline",
+    "org": "Relive Digital; betterwritter.ai; CardCastle",
+    "period": "July 2021 - May 2026",
+    "tags": ["career", "timeline", "progression", "employers", "work-history", "software", "before-cardcastle"],
+    "related": ["relive-digital", "betterwritter-internship", "cardcastle-overview", "career-customer-research"],
+    "text": "Before CardCastle, Felipe Berger worked for Relive Digital and betterwritter.ai. His software engineering career, in date order, has three roles. From July 2021 to May 2022 he was a Junior Software Engineer at Relive Digital in Australia. From March to May 2022 he did a remote Full-stack Software Engineer internship at betterwritter.ai. From June 2022 to May 2026 he was a Backend Developer at CardCastle in Australia. Before software engineering he worked in customer research and consulting from April 2013 to June 2021, and he retrained through the Altcademy full-stack bootcamp from July 2020 to November 2021."
+  },
+  {
     "id": "betterwritter-internship",
     "source": "software-cv",
     "type": "experience",
@@ -117,7 +128,7 @@
     "org": "betterwritter.ai",
     "period": "March 2022 - May 2022",
     "tags": ["internship", "fullstack", "react", "rails", "testing", "remote"],
-    "related": ["skills-testing", "skills-frontend"],
+    "related": ["skills-testing", "skills-frontend", "software-career-progression"],
     "text": "From March to May 2022 Felipe did a remote Full-stack Software Engineer internship at betterwritter.ai. He increased test coverage from 60% to 85%, improving release confidence and reducing defects. He also refactored React components and Rails backend logic into modular, reusable components following OOP principles."
   },
   {
@@ -128,7 +139,7 @@
     "org": "Relive Digital",
     "period": "July 2021 - May 2022",
     "tags": ["graphql", "aws", "lambda", "appsync", "serverless", "vue", "figma"],
-    "related": ["skills-backend", "skills-frontend", "skills-cloud-tools"],
+    "related": ["skills-backend", "skills-frontend", "skills-cloud-tools", "software-career-progression"],
     "text": "From July 2021 to May 2022 Felipe worked as a Junior Software Engineer at Relive Digital in Australia. He built GraphQL resolvers using AWS Lambda and AppSync for a scalable serverless backend architecture. He also created UI mockups in Figma and implemented frontend components in Vue.js."
   },
   {
@@ -139,7 +150,7 @@
     "org": "Emerging Markets Consulting, Blackbox Research and freelance clients",
     "period": "April 2013 - June 2021",
     "tags": ["customer-research", "leadership", "consulting", "career-change", "sea", "freelance"],
-    "related": ["consulting-cv-career-progression", "consulting-cv-senior-consultant", "consulting-cv-blackbox-research", "consulting-cv-freelance-consulting", "projects-consulting-overview", "background-research-to-engineering"],
+    "related": ["consulting-cv-career-progression", "consulting-cv-senior-consultant", "consulting-cv-blackbox-research", "consulting-cv-freelance-consulting", "projects-consulting-overview", "background-research-to-engineering", "software-career-progression"],
     "text": "Before moving into software engineering, Felipe worked from April 2013 to June 2021 in customer research and consulting across Cambodia, Lao PDR, Singapore and remotely. He was a Consultant and then a Senior Consultant at Emerging Markets Consulting (2013 to 2018), where he led over 35 projects and a team of four across the Southeast Asia region for government, business and NGO stakeholders. He then spent two years as a Senior Research Manager at Blackbox Research in Singapore (2018 to 2020), and worked as a freelance consultant for several clients, including Emerging Markets Consulting, Blackbox Research and Nielsen (2020 to 2021). He led in-depth interviews, focus group discussions and co-creation workshops with business owners and service users to assess needs, barriers and solutions."
   },
   {

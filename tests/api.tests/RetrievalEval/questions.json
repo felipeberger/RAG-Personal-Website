@@ -30,5 +30,6 @@
   { "question": "What did Felipe build for inventory management?", "expect": ["story-inventory-system"] },
   { "question": "Does Felipe have a PMP certification?", "expect": ["cert-pmp"] },
   { "question": "What regulatory or legal work did Felipe do before consulting?", "expect": ["consulting-cv-regulatory-legal-background"] },
-  { "question": "What can Felipe do?", "expect": ["what-can-he-do"] }
+  { "question": "What can Felipe do?", "expect": ["what-can-he-do"] },
+  { "question": "What software engineering jobs has Felipe had, in order?", "expect": ["software-career-progression"] }
 ]

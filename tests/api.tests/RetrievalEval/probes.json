@@ -11,7 +11,9 @@
   { "kind": "paraphrase", "question": "What did he do in Myanmar?", "expect": ["consulting-cv-regional-fieldwork"] },
   { "kind": "paraphrase", "question": "Tell me about his time in Singapore", "expect": ["consulting-cv-blackbox-research"] },
   { "kind": "paraphrase", "question": "Did he do any freelancing?", "expect": ["consulting-cv-freelance-consulting"] },
-  { "kind": "paraphrase", "question": "Who did he work for before CardCastle?", "expect": ["relive-digital"] },
+  { "kind": "paraphrase", "question": "Who did he work for before CardCastle?", "expect": ["relive-digital", "software-career-progression"] },
+  { "kind": "paraphrase", "question": "What was his first software job?", "expect": ["software-career-progression"] },
+  { "kind": "paraphrase", "question": "Where has he worked as a developer?", "expect": ["software-career-progression"] },
   { "kind": "paraphrase", "question": "What would he change about how he built the inventory system?", "expect": ["story-inventory-system-reflection"] },
 
   { "kind": "vague", "question": "Tell me about him", "expect": ["profile-summary"] },
@@ -33,6 +35,7 @@
   { "kind": "followup", "previous": "Tell me about his time at CardCastle", "question": "what about the payments?", "expect": ["cardcastle-payments-webhooks"] },
   { "kind": "followup", "previous": "Tell me about the Rust migration", "question": "what would he change?", "expect": ["story-rust-migration-reflection"] },
   { "kind": "followup", "previous": "What did he do in Singapore?", "question": "and the team?", "expect": ["consulting-cv-blackbox-research"] },
+  { "kind": "followup", "previous": "What did he do at CardCastle?", "question": "and before that?", "expect": ["software-career-progression"] },
   { "kind": "followup", "previous": "How does he approach testing?", "question": "any examples?", "expect": ["cardcastle-legacy-testing"] },
 
   { "kind": "topic-switch", "previous": "Tell me about his Rust experience", "question": "Where is he based?", "expect": ["personal-location"] },
