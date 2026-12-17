@@ -6,8 +6,9 @@ import PrivacyNotice from './PrivacyNotice';
 // The panel is a promise to visitors: every claim in it has to stay true of the code (see PrivacyNotice.tsx).
 
 describe('PrivacyNotice', () => {
+  // Every phrase checked below sits in plain text, away from the one <a> tag, so the markup can be searched as it is.
   const html = renderToStaticMarkup(<PrivacyNotice />);
-  const text = html.replace(/<[^>]+>/g, '');
+  const text = html;
 
   it('is a native, closed disclosure with a "Privacy" summary (works without script, keyboard and screen reader ready)', () => {
     expect(html).toMatch(/^<details class="privacy"><summary>Privacy<\/summary>/);
