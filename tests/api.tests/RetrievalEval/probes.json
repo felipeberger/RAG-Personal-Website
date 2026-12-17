@@ -15,8 +15,8 @@
   { "kind": "paraphrase", "question": "What would he change about how he built the inventory system?", "expect": ["story-inventory-system-reflection"] },
 
   { "kind": "vague", "question": "Tell me about him", "expect": ["profile-summary"] },
-  { "kind": "vague", "question": "What are his strengths?", "expect": ["profile-summary"] },
-  { "kind": "vague", "question": "What can he do?", "expect": ["profile-summary"] },
+  { "kind": "vague", "question": "What are his strengths?", "expect": ["what-can-he-do"] },
+  { "kind": "vague", "question": "What can he do?", "expect": ["what-can-he-do"] },
   { "kind": "vague", "question": "How do I hire him?", "expect": ["personal-availability"] },
   { "kind": "vague", "question": "Is he open to remote work?", "expect": ["personal-role-preferences"] },
 

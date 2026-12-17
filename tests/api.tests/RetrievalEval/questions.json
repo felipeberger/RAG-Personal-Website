@@ -29,5 +29,6 @@
   { "question": "How did Felipe redesign the data export system?", "expect": ["story-exporter-refactor"] },
   { "question": "What did Felipe build for inventory management?", "expect": ["story-inventory-system"] },
   { "question": "Does Felipe have a PMP certification?", "expect": ["cert-pmp"] },
-  { "question": "What regulatory or legal work did Felipe do before consulting?", "expect": ["consulting-cv-regulatory-legal-background"] }
+  { "question": "What regulatory or legal work did Felipe do before consulting?", "expect": ["consulting-cv-regulatory-legal-background"] },
+  { "question": "What can Felipe do?", "expect": ["what-can-he-do"] }
 ]
