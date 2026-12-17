@@ -22,10 +22,14 @@ internal sealed class ApiFactory(
     string? embeddingDeployment = "test-deployment",
     string[]? allowedOrigins = null,
     bool logQuestionText = false,
-    LogCapture? logs = null) : WebApplicationFactory<Program>
+    LogCapture? logs = null,
+    bool trustForwardedHeaders = false,
+    string? allowedHosts = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (trustForwardedHeaders) builder.UseSetting(Startup.TrustForwardedHeadersKey, "true");
+        if (allowedHosts is not null) builder.UseSetting("AllowedHosts", allowedHosts);
         if (logQuestionText) builder.UseSetting("AzureOpenAI:LogQuestionText", "true");
         if (logs is not null) builder.ConfigureLogging(l => l.AddProvider(logs));
 

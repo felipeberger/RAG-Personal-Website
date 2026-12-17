@@ -52,8 +52,14 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithHeaders("Content-Type")
     .WithMethods("POST")));
 
-// Basic abuse protection: every call costs money. Behind Azure's proxy, set
-// ASPNETCORE_FORWARDEDHEADERS_ENABLED=true so the partition key is the visitor's IP.
+// Behind Azure's proxy every request arrives from the proxy's address. Hosting:TrustForwardedHeaders=true (env
+// Hosting__TrustForwardedHeaders) makes the rate limiter see the visitor's address instead. Off by default: on a
+// directly exposed server X-Forwarded-For is forgeable (see Startup.ConfigureForwardedHeaders).
+var trustForwardedHeaders = builder.Configuration.GetValue<bool>(Startup.TrustForwardedHeadersKey);
+if (trustForwardedHeaders)
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(Startup.ConfigureForwardedHeaders);
+
+// Basic abuse protection: every call costs money. The partition key is the visitor's IP (see above).
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -71,6 +77,7 @@ builder.Services.AddRateLimiter(o =>
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = ChatRequest.MaxBodyBytes);
 
 var app = builder.Build();
+if (trustForwardedHeaders) app.UseForwardedHeaders(); // first: CORS and the rate limiter must see the real address
 app.UseCors();
 app.UseRateLimiter();
 
