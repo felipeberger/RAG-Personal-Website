@@ -173,12 +173,12 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
 
+      # No package cache here on purpose: this job builds a commit chosen by a manual run, and a build that can write
+      # to a cache the default branch also reads is a cache-poisoning route. `npm ci` costs a few seconds more.
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -257,11 +257,16 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # The index belongs to the commit being deployed, so what is read from it goes on only as a plain number, and
+      # as a step output (never GITHUB_ENV, which a crafted value could use to inject variables).
       - name: Check the package and the App Service
+        id: package
         run: |
           set -euo pipefail
           unzip -p "$RUNNER_TEMP/api-package/api.zip" data/index.json | cmp - data/index.json
-          echo "CHUNKS=$(jq '.chunks | length' data/index.json)" >> "$GITHUB_ENV"
+          chunks=$(jq '.chunks | length' data/index.json)
+          [[ $chunks =~ ^[0-9]+$ ]] || { echo "::error::data/index.json has no chunk count"; exit 1; }
+          echo "chunks=$chunks" >> "$GITHUB_OUTPUT"
           test "$(az webapp show --resource-group "$RG" --name "$API_APP" --query httpsOnly --output tsv)" = true
 
       - name: Deploy API
@@ -270,6 +275,8 @@ jobs:
             --src-path "$RUNNER_TEMP/api-package/api.zip" --type zip --clean true --restart true
 
       - name: Smoke-check API
+        env:
+          CHUNKS: ${{ steps.package.outputs.chunks }}
         run: bash scripts/smoke-check.sh --api "$API_URL" --origin "$SITE_URL" --expect-chunks "$CHUNKS"
 
       - name: Get the Static Web Apps deployment token
@@ -292,6 +299,8 @@ jobs:
           production_branch: main
 
       - name: Smoke-check API and site
+        env:
+          CHUNKS: ${{ steps.package.outputs.chunks }}
         run: |
           set -euo pipefail
           args=(--api "$API_URL" --site "$SMOKE_SITE_URL" --origin "$SITE_URL" --dist web-dist --expect-chunks "$CHUNKS")

@@ -154,6 +154,25 @@ public class DeployWorkflowTests
     }
 
     [Fact]
+    public void Deploy_NeverWritesToGithubEnvOrPath()
+    {
+        // Values read from the checked-out commit (a manual run may pick any commit on main) must not be able to
+        // define environment variables or extend PATH for later steps (CodeQL: actions/envvar-injection).
+        Assert.DoesNotMatch(@">>\s*""?\$GITHUB_(ENV|PATH)", Deploy());
+        Assert.Contains("CHUNKS: ${{ steps.package.outputs.chunks }}", Deploy(), StringComparison.Ordinal);
+        Assert.Contains("[[ $chunks =~ ^[0-9]+$ ]]", Deploy(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Deploy_UsesNoSharedCache()
+    {
+        // The jobs build a commit chosen by a manual run: a build that can write to a cache the default branch also
+        // reads is a cache-poisoning route (CodeQL: actions/cache-poisoning). Comments may mention the word.
+        Assert.DoesNotMatch(@"(?m)^\s*(cache|cache-dependency-path|path-cache):", Deploy());
+        Assert.DoesNotContain("actions/cache", Deploy(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Deploy_ChecksOutExactlyTheCommitTheGatePicked_WithoutKeepingCredentials()
     {
         foreach (var (id, text) in Jobs(Deploy()).Where(j => j.Key != "gate"))
