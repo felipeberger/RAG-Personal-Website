@@ -1,0 +1,11 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- Code-quality analyzers (CAxxxx) at the "recommended" level, and style rules (IDExxxx) reported
+         by the build. Severities are tuned in .editorconfig. CI additionally fails the build on any
+         CA warning (-p:CodeAnalysisTreatWarningsAsErrors=true); local builds only warn. -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>

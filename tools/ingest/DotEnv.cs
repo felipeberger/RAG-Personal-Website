@@ -21,7 +21,7 @@ internal static class DotEnv
             List<(string Key, string Value)> entries;
             try
             {
-                entries = Parse(File.ReadLines(path)).ToList();
+                entries = [.. Parse(File.ReadLines(path))];
             }
             catch (FormatException ex)
             {

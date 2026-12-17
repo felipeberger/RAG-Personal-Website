@@ -1,17 +1,17 @@
 using System;
+using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.ClientModel;
-using System.ClientModel.Primitives;
 using System.Net.Http;
 using System.Text.Json;
 using Azure;
 using Azure.Identity;
-using Moq;
-using Xunit;
 using IngestTests.Factories;
 using IngestTests.Helpers;
+using Moq;
+using Xunit;
 
 namespace IngestTests;
 
@@ -197,7 +197,7 @@ public class OptionsTests
     {
         var errors = ErrorsFor(arg);
 
-        Assert.Contains(errors, e => e.StartsWith($"Malformed flag: '{arg}'"));
+        Assert.Contains(errors, e => e.StartsWith($"Malformed flag: '{arg}'", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -402,7 +402,7 @@ public class DescribeAzureFailureTests
     public void UnrelatedException_IsNotHandled()
     {
         Assert.Null(Program.DescribeAzureFailure(new InvalidOperationException("bug")));
-        Assert.Null(Program.DescribeAzureFailure(new NullReferenceException()));
+        Assert.Null(Program.DescribeAzureFailure(new InvalidCastException()));
     }
 }
 

@@ -6,36 +6,42 @@ on:
   pull_request:
     branches: [main]
 
+# No job needs more than reading the repository, and no job uses a secret.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels that PR's older run. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to a commit SHA (the tag is in the comment); Dependabot keeps both up to date.
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          # The SDK version is pinned in global.json, so CI and local builds use the same analyzers.
+          global-json-file: global.json
 
-      - name: Restore ingest tool
-        run: dotnet restore tools/ingest/Ingest.csproj
+      - name: Restore
+        run: dotnet restore PersonalSite.slnx
 
-      - name: Restore ingest tests
-        run: dotnet restore tests/ingest.tests/ingest.tests.csproj
+      # Whitespace, style and analyzer fixes, as configured in .editorconfig. Fix locally with
+      # `dotnet format PersonalSite.slnx`.
+      - name: Check formatting
+        run: dotnet format PersonalSite.slnx --verify-no-changes
 
-      - name: Restore API tests
-        run: dotnet restore tests/api.tests/api.tests.csproj
-
-      - name: Build ingest tool
-        run: dotnet build tools/ingest/Ingest.csproj --no-restore --configuration Release
-
-      - name: Build ingest tests
-        run: dotnet build tests/ingest.tests/ingest.tests.csproj --no-restore --configuration Release
-
-      - name: Build API and API tests
-        run: dotnet build tests/api.tests/api.tests.csproj --no-restore --configuration Release
+      # Code-analysis (CA) warnings fail the build here; locally they only warn.
+      - name: Build
+        run: dotnet build PersonalSite.slnx --no-restore --configuration Release -p:CodeAnalysisTreatWarningsAsErrors=true
 
       - name: Test ingest
         run: dotnet test tests/ingest.tests/ingest.tests.csproj --no-build --configuration Release --verbosity normal
@@ -46,20 +52,32 @@ jobs:
         run: dotnet test tests/api.tests/api.tests.csproj --no-build --configuration Release --verbosity normal
 
   # The web app: unit tests plus the type-check and production build. The tests read
-  # tests/shared/chat-stream.sample.txt, the wire-format sample the API tests also verify.
+  # tests/shared/chat-stream.sample.txt (the wire-format sample the API tests also verify) and data/*.json.
+  # Both Node versions the app supports are tested: the one pinned in web/.nvmrc and Node 22.
   web:
+    name: web (${{ matrix.label }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: pinned in .nvmrc
+            node-version-file: web/.nvmrc
+          - label: node 22
+            node-version: '22'
     defaults:
       run:
         working-directory: web
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node-version }}
+          node-version-file: ${{ matrix.node-version-file }}
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -75,14 +93,16 @@ jobs:
   # Needs no Azure credentials: validates the chunk files and checks the committed index.
   validate-ingest:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          # The SDK version is pinned in global.json, so CI and local builds use the same analyzers.
+          global-json-file: global.json
 
       - name: Restore ingest tool
         run: dotnet restore tools/ingest/Ingest.csproj

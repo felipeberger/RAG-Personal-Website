@@ -7,7 +7,27 @@ public class ChatRequestTests
     private static ChatTurn User(string content = "What did he build?") => new("user", content);
     private static ChatTurn Assistant(string content = "He built things.") => new("assistant", content);
 
-    private static string? Validate(params ChatTurn[] turns) => new ChatRequest(turns.ToList()).Validate();
+    private static string? Validate(params ChatTurn[] turns) => new ChatRequest([.. turns]).Validate();
+
+    // ---------- Size ----------
+
+    [Fact]
+    public void TheLargestValidRequest_FitsUnderTheBodySizeCap_EvenWhenEveryCharacterIsEscaped()
+    {
+        // System.Text.Json writes non-ASCII characters as six-byte \uXXXX escapes, the worst case for the byte count.
+        var turns = Enumerable.Range(0, ChatRequest.MaxMessages)
+            .Select(i => i % 2 == 0
+                ? Assistant(new string('é', ChatRequest.MaxAssistantLength))
+                : User(new string('é', ChatRequest.MaxContentLength)))
+            .Append(User(new string('é', ChatRequest.MaxContentLength)))
+            .Take(ChatRequest.MaxMessages)
+            .ToList();
+        Assert.Null(new ChatRequest(turns).Validate());
+
+        var bytes = System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.JsonSerializer.Serialize(new { messages = turns }));
+
+        Assert.True(bytes < ChatRequest.MaxBodyBytes, $"{bytes} bytes would be rejected by the {ChatRequest.MaxBodyBytes}-byte cap");
+    }
 
     // ---------- Accepted ----------
 

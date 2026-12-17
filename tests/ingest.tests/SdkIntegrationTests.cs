@@ -17,6 +17,8 @@ namespace IngestTests;
 /// </summary>
 public class SdkIntegrationTests
 {
+    private static readonly float[] ThreeDimensions = [1f, 2f, 3f];
+
     private sealed class FakeCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
@@ -83,7 +85,7 @@ public class SdkIntegrationTests
     {
         using var server = new FakeAzureServer();
         using var h = new Harness();
-        h.Write("a.json", Enumerable.Range(0, 40).Select(i => new Spec($"id-{i:D2}", $"T{i}")).ToArray());
+        h.Write("a.json", [.. Enumerable.Range(0, 40).Select(i => new Spec($"id-{i:D2}", $"T{i}"))]);
 
         var (exit, _, stderr) = await h.RunWithClientAsync(RealClient(), OptsFor(h, server.Endpoint));
 
@@ -172,7 +174,7 @@ public class SdkIntegrationTests
         var original = File.ReadAllText(h.OutPath);
 
         // 20 new chunks need two batches; the second one fails.
-        h.Write("a.json", Enumerable.Range(0, 20).Select(i => new Spec($"n-{i:D2}", $"New{i}")).ToArray());
+        h.Write("a.json", [.. Enumerable.Range(0, 20).Select(i => new Spec($"n-{i:D2}", $"New{i}"))]);
         var calls = 0;
         server.Handler = req => ++calls == 1
             ? FakeAzureServer.FakeResponse_Embeddings(req.Inputs, 3)
@@ -239,7 +241,7 @@ public class SdkIntegrationTests
         using var server = new FakeAzureServer
         {
             Handler = req => new FakeResponse(200,
-                FakeAzureServer.EmbeddingsJson(req.Inputs.Take(returned).Select(_ => new[] { 1f, 2f, 3f })))
+                FakeAzureServer.EmbeddingsJson(req.Inputs.Take(returned).Select(_ => ThreeDimensions)))
         };
         using var h = new Harness();
         h.Write("a.json", new Spec("a"), new Spec("b"));
@@ -257,7 +259,7 @@ public class SdkIntegrationTests
         using var server = new FakeAzureServer
         {
             Handler = req => new FakeResponse(200,
-                FakeAzureServer.EmbeddingsJson(Enumerable.Repeat(new[] { 1f, 2f, 3f }, req.Inputs.Count + 1)))
+                FakeAzureServer.EmbeddingsJson(Enumerable.Repeat(ThreeDimensions, req.Inputs.Count + 1)))
         };
         using var h = new Harness();
         h.Write("a.json", new Spec("a"));

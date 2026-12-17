@@ -11,7 +11,7 @@ public class ValidateEdgeCaseTests
     {
         var errors = new List<string>();
         var warnings = new List<string>();
-        Program.Validate(chunks.ToList(), errors, warnings);
+        Program.Validate([.. chunks], errors, warnings);
         return (errors, warnings);
     }
 
@@ -152,30 +152,31 @@ public class ValidateEdgeCaseTests
     }
 
     [Fact]
-    public void MissingRelatedId_IsWarnedOncePerEntry()
+    public void MissingRelatedId_IsAnErrorOncePerEntry()
     {
-        var (_, warnings) = Run(ChunkFactory.WithRelated("a", "ghost", "ghost"));
+        var (errors, warnings) = Run(ChunkFactory.WithRelated("a", "ghost", "ghost"));
 
-        Assert.Equal(2, warnings.Count);
-        Assert.All(warnings, w => Assert.Contains("a: related id 'ghost' does not exist", w));
+        Assert.Equal(2, errors.Count);
+        Assert.All(errors, e => Assert.Contains("a: related id 'ghost' does not exist", e));
+        Assert.DoesNotContain(warnings, w => w.Contains("related id"));
     }
 
     [Fact]
     public void RelatedToAnEmptyIdChunk_IsStillMissing()
     {
         // A chunk with no id is an error and is never added to the set of known ids.
-        var (errors, warnings) = Run(ChunkFactory.WithRelated("a", ""), ChunkFactory.Valid(""));
+        var (errors, _) = Run(ChunkFactory.WithRelated("a", ""), ChunkFactory.Valid(""));
 
-        Assert.Single(errors);
-        Assert.Contains(warnings, w => w.Contains("related id '' does not exist"));
+        Assert.Equal(2, errors.Count); // the empty id, and the related id that points at it
+        Assert.Contains(errors, e => e.Contains("a: related id '' does not exist"));
     }
 
     [Fact]
     public void RelatedIdsAreComparedExactly()
     {
-        var (_, warnings) = Run(ChunkFactory.WithRelated("a", "B"), ChunkFactory.Valid("b"));
+        var (errors, _) = Run(ChunkFactory.WithRelated("a", "B"), ChunkFactory.Valid("b"));
 
-        Assert.Single(warnings);
+        Assert.Single(errors);
     }
 
     // ---------- Everything is reported, not just the first problem ----------
@@ -191,8 +192,8 @@ public class ValidateEdgeCaseTests
             ChunkFactory.WithShortText("c"),
             ChunkFactory.WithRelated("d", "ghost"));
 
-        Assert.Equal(4, errors.Count); // empty id, empty title, empty text, duplicate id
-        Assert.Equal(2, warnings.Count); // short text, missing related
+        Assert.Equal(5, errors.Count); // empty id, empty title, empty text, duplicate id, missing related
+        Assert.Single(warnings); // short text
     }
 
     [Fact]
@@ -210,7 +211,7 @@ public class ValidateEdgeCaseTests
         var errors = new List<string> { "earlier error" };
         var warnings = new List<string> { "earlier warning" };
 
-        Program.Validate([ChunkFactory.Valid("") ], errors, warnings);
+        Program.Validate([ChunkFactory.Valid("")], errors, warnings);
 
         Assert.Equal("earlier error", errors[0]);
         Assert.Equal("earlier warning", warnings[0]);

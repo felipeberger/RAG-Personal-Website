@@ -6,7 +6,17 @@ tools/ingest/bin/
 # Generated index temp file (the index itself is committed)
 data/index.json.tmp
 
+# Local configuration and secrets (the sample is committed)
 .env
+.env.*
+!.env.sample
+
+# Editor, test and temporary output
+.vscode/
+.idea/
+coverage/
+TestResults/
+*.tmp
 
 # Local agent-specific files (shared skills live in SKILLS.md)
 .claude/

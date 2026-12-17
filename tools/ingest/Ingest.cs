@@ -133,10 +133,11 @@ internal static class Program
         var deployment = opts.Deployment!;
 
         // 3. Work out what actually needs embedding.
-        var existing = opts.Force ? new Dictionary<string, IndexedChunk>() : LoadExisting(opts.OutPath, stdout);
+        var existing = opts.Force ? [] : LoadExisting(opts.OutPath, stdout);
         var (indexed, pending) = Plan(chunks, existing, opts.Endpoint!, deployment);
 
         stdout.WriteLine($"{indexed.Count} unchanged (reused), {pending.Count} to embed.");
+        if (opts.Verbose) WriteVerbosePlan(chunks, indexed, pending, stdout);
 
         // 4. Embed in batches.
         try
@@ -168,9 +169,19 @@ internal static class Program
             return 1;
         }
 
-        var removed = existing.Keys.Except(chunks.Select(c => c.Id)).Count();
+        // With --force the existing index is not used for reuse, but it is still what gets replaced,
+        // so read it (quietly) to report what disappears.
+        var previous = opts.Force ? LoadExisting(opts.OutPath, TextWriter.Null) : existing;
+        var removed = previous.Keys.Except(chunks.Select(c => c.Id)).Count();
 
-        // 6. Write atomically.
+        // 6. Write atomically, unless the file on disk already says exactly this.
+        if (!opts.Force && pending.Count == 0 && removed == 0 &&
+            IsUnchanged(ReadIndexFile(opts.OutPath).Index, deployment, dimensions, final))
+        {
+            stdout.WriteLine("Index already up to date; nothing written.");
+            return 0;
+        }
+
         var index = new IndexFile(deployment, dimensions, DateTime.UtcNow, final);
         var fullOut = WriteIndex(index, opts.OutPath);
 
@@ -182,6 +193,53 @@ internal static class Program
     }
 
     // ---------- Pipeline steps ----------
+
+    /// <summary>
+    /// --verbose: one line per chunk in source order saying whether its vector is reused or will be
+    /// embedded, with the first 8 characters of its hash. Internal for white-box testing.
+    /// </summary>
+    internal static void WriteVerbosePlan(
+        IReadOnlyList<Chunk> chunks,
+        IReadOnlyDictionary<string, IndexedChunk> reused,
+        IReadOnlyList<PendingChunk> pending,
+        TextWriter stdout)
+    {
+        var pendingHashes = pending.ToDictionary(p => p.Chunk.Id, p => p.Hash);
+        foreach (var c in chunks)
+        {
+            var (action, hash) = reused.TryGetValue(c.Id, out var r) ? ("reuse", r.Hash) : ("embed", pendingHashes[c.Id]);
+            stdout.WriteLine($"  {action} {c.Id} ({hash[..Math.Min(8, hash.Length)]})");
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="existing"/> already holds exactly what a run would write: the same
+    /// deployment, dimensions and chunks (every field, vectors included) in the same order.
+    /// A missing or damaged index is never "unchanged". The creation time is deliberately ignored.
+    /// Internal for white-box testing.
+    /// </summary>
+    internal static bool IsUnchanged(
+        IndexFile? existing, string deployment, int dimensions, IReadOnlyList<IndexedChunk> final)
+    {
+        if (existing?.Chunks is null) return false;
+        if (!string.Equals(existing.EmbeddingDeployment, deployment, StringComparison.Ordinal)) return false;
+        if (existing.Dimensions != dimensions || existing.Chunks.Count != final.Count) return false;
+
+        for (var i = 0; i < final.Count; i++)
+        {
+            var old = existing.Chunks[i];
+            var now = final[i];
+            if (old is null ||
+                old.Id != now.Id || old.Type != now.Type || old.Title != now.Title || old.Text != now.Text ||
+                old.Org != now.Org || old.Period != now.Period || old.Source != now.Source ||
+                old.File != now.File || old.Hash != now.Hash ||
+                !(old.Tags ?? []).SequenceEqual(now.Tags) || !(old.Related ?? []).SequenceEqual(now.Related) ||
+                old.Vector is null || !old.Vector.AsSpan().SequenceEqual(now.Vector))
+                return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Splits chunks into those whose stored vector can be reused (same hash, non-empty vector;
@@ -304,51 +362,51 @@ internal static class Program
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            try
+            {
+                var items = JsonSerializer.Deserialize<List<RawChunk>>(File.ReadAllText(file), JsonIn)
+                            ?? [];
+
+                foreach (var r in items)
+                {
+                    if (r is null)
                     {
-                        var name = Path.GetFileName(file);
-                        try
-                        {
-                            var items = JsonSerializer.Deserialize<List<RawChunk>>(File.ReadAllText(file), JsonIn)
-                                        ?? new List<RawChunk>();
-        
-                            foreach (var r in items)
-                            {
-                                if (r is null)
-                                {
-                                    errors.Add($"{name}: chunk entry is null");
-                                    continue;
-                                }
-                                chunks.Add(new Chunk(
-                                    Id: r.Id ?? "",
-                                    Type: r.Type ?? "",
-                                    Title: r.Title ?? "",
-                                    Text: r.Text ?? "",
-                                    Org: r.Org,
-                                    Period: r.Period,
-                                    Source: r.Source ?? Path.GetFileNameWithoutExtension(file),
-                                    Tags: r.Tags ?? Array.Empty<string>(),
-                                    Related: r.Related ?? Array.Empty<string>(),
-                                    File: name));
-                            }
-                        }
-                        catch (JsonException ex)
-                        {
-                            errors.Add($"{name}: invalid JSON ({ex.Message})");
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        {
-                            errors.Add($"{name}: could not be read ({ex.Message})");
-                        }
+                        errors.Add($"{name}: chunk entry is null");
+                        continue;
                     }
+                    chunks.Add(new Chunk(
+                        Id: r.Id ?? "",
+                        Type: r.Type ?? "",
+                        Title: r.Title ?? "",
+                        Text: r.Text ?? "",
+                        Org: r.Org,
+                        Period: r.Period,
+                        Source: r.Source ?? Path.GetFileNameWithoutExtension(file),
+                        Tags: r.Tags ?? [],
+                        Related: r.Related ?? [],
+                        File: name));
+                }
+            }
+            catch (JsonException ex)
+            {
+                errors.Add($"{name}: invalid JSON ({ex.Message})");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{name}: could not be read ({ex.Message})");
+            }
+        }
 
         return chunks;
     }
 
     /// <summary>
-/// Validates chunks for duplicate IDs, empty titles/text, and related ID existence.
-/// Internal for white-box testing — pure logic with no side effects.
-/// </summary>
-internal static void Validate(List<Chunk> chunks, List<string> errors, List<string> warnings)
+    /// Validates chunks for duplicate IDs, empty titles/text, and related ID existence.
+    /// Internal for white-box testing — pure logic with no side effects.
+    /// </summary>
+    internal static void Validate(List<Chunk> chunks, List<string> errors, List<string> warnings)
     {
         var seen = new Dictionary<string, string>();
 
@@ -376,21 +434,21 @@ internal static void Validate(List<Chunk> chunks, List<string> errors, List<stri
         foreach (var c in chunks)
             foreach (var r in c.Related)
                 if (!ids.Contains(r))
-                    warnings.Add($"{c.Id}: related id '{r}' does not exist");
+                    errors.Add($"{c.Id}: related id '{r}' does not exist");
     }
 
     /// <summary>
-/// Loads existing index.json for incremental re-embed comparison.
-/// Internal for white-box testing — pure logic with no side effects.
-/// </summary>
-internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextWriter? log = null)
+    /// Loads existing index.json for incremental re-embed comparison.
+    /// Internal for white-box testing — pure logic with no side effects.
+    /// </summary>
+    internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextWriter? log = null)
     {
-        if (!File.Exists(path)) return new Dictionary<string, IndexedChunk>();
+        if (!File.Exists(path)) return [];
 
         try
         {
             var index = JsonSerializer.Deserialize<IndexFile>(File.ReadAllText(path), JsonIn);
-            if (index?.Chunks is null) return new Dictionary<string, IndexedChunk>();
+            if (index?.Chunks is null) return [];
 
             // A null entry means the file is damaged; treat it like any other unreadable index.
             if (index.Chunks.Any(c => c is null)) throw new JsonException("the chunk list contains a null entry");
@@ -400,7 +458,7 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             (log ?? Console.Out).WriteLine($"warning: could not read the existing index ({ex.Message}); re-embedding everything.");
-            return new Dictionary<string, IndexedChunk>();
+            return [];
         }
     }
 
@@ -422,7 +480,7 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
             return 1;
         }
 
-        var problems = CheckIndex(chunks, index, opts.Deployment);
+        var problems = CheckIndex(chunks, index, opts.Deployment, opts.Endpoint);
         if (problems.Count > 0)
         {
             stderr.WriteLine($"error: {opts.OutPath} is out of date ({problems.Count} problem(s)):");
@@ -448,12 +506,16 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
     /// covers every field the API serves (title, text, type, org, period, source, tags, related, file).
     /// Also reports entries that no longer exist in the sources and unusable vectors.
     /// When <paramref name="expectedDeployment"/> is given, the index must have been built with it.
+    /// When both it and <paramref name="endpoint"/> are given, each stored hash must also be the one
+    /// this endpoint and deployment would produce, so a changed endpoint is reported as stale (without
+    /// them, as in CI, the hash is not checked).
     /// Internal for white-box testing — pure logic.
     /// </summary>
     internal static List<string> CheckIndex(
-        IReadOnlyList<Chunk> chunks, IndexFile index, string? expectedDeployment = null)
+        IReadOnlyList<Chunk> chunks, IndexFile index, string? expectedDeployment = null, string? endpoint = null)
     {
         var problems = new List<string>();
+        var checkHash = !string.IsNullOrWhiteSpace(expectedDeployment) && !string.IsNullOrWhiteSpace(endpoint);
 
         if (!string.IsNullOrWhiteSpace(expectedDeployment) &&
             !string.Equals(index.EmbeddingDeployment, expectedDeployment, StringComparison.Ordinal))
@@ -486,6 +548,12 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
             if (!c.Tags.SequenceEqual(e.Tags ?? [])) changed.Add("tags");
             if (!c.Related.SequenceEqual(e.Related ?? [])) changed.Add("related");
             if (changed.Count > 0) problems.Add($"{c.Id}: changed since the index was built ({string.Join(", ", changed)})");
+
+            // A changed title or text is already reported above; this catches the same text embedded
+            // through another endpoint or deployment, whose vectors are not interchangeable.
+            if (checkHash && c.Title == e.Title && c.Text == e.Text &&
+                e.Hash != ComputeHash(endpoint!, expectedDeployment!, EmbedInput(c)))
+                problems.Add($"{c.Id}: hash does not match the configured endpoint and deployment (re-embed needed)");
 
             if (e.Vector is not { Length: > 0 })
                 problems.Add($"{c.Id}: has no vector");
@@ -531,39 +599,31 @@ internal static Dictionary<string, IndexedChunk> LoadExisting(string path, TextW
     /// </summary>
     internal static string[]? DescribeAzureFailure(Exception ex)
     {
-        switch (ex)
+        return ex switch
         {
             // With the default retry policy, a network failure surfaces as "Retry failed after N tries"
             // wrapping one ClientResultException per attempt. Report the first recognisable cause.
-            case AggregateException agg:
-                return agg.Flatten().InnerExceptions
-                    .Select(DescribeAzureFailure)
-                    .FirstOrDefault(d => d is not null);
+            AggregateException agg => agg.Flatten().InnerExceptions
+                .Select(DescribeAzureFailure)
+                .FirstOrDefault(d => d is not null),
 
-            case AuthenticationFailedException:
-                return
-                [
-                    $"Azure sign-in failed: {ex.Message}",
-                    "Run `az login`, and make sure your account has the " +
-                    "'Cognitive Services OpenAI User' role on the Azure OpenAI resource."
-                ];
+            AuthenticationFailedException =>
+            [
+                $"Azure sign-in failed: {ex.Message}",
+                "Run `az login`, and make sure your account has the " +
+                "'Cognitive Services OpenAI User' role on the Azure OpenAI resource."
+            ],
 
-            case ClientResultException { Status: 0 } or HttpRequestException:
-                return
-                [
-                    $"Could not reach Azure OpenAI: {ex.InnerException?.Message ?? ex.Message}",
-                    "Check the endpoint URL and your network connection."
-                ];
+            ClientResultException { Status: 0 } or HttpRequestException =>
+            [
+                $"Could not reach Azure OpenAI: {ex.InnerException?.Message ?? ex.Message}",
+                "Check the endpoint URL and your network connection."
+            ],
 
-            case ClientResultException cre:
-                return RequestFailed(cre.Status, cre.Message);
-
-            case RequestFailedException rfe:
-                return RequestFailed(rfe.Status, rfe.Message);
-
-            default:
-                return null;
-        }
+            ClientResultException cre => RequestFailed(cre.Status, cre.Message),
+            RequestFailedException rfe => RequestFailed(rfe.Status, rfe.Message),
+            _ => null
+        };
 
         static string[] RequestFailed(int status, string message) =>
         [
@@ -721,7 +781,7 @@ internal sealed record Options(
     private static bool IsValidFlag(string flag)
     {
         if (string.IsNullOrWhiteSpace(flag)) return false;
-        if (!flag.StartsWith("-", StringComparison.Ordinal)) return false;
+        if (!flag.StartsWith('-')) return false;
 
         // After leading - or --, only alphanumeric, hyphen, underscore allowed
         var body = flag.TrimStart('-');

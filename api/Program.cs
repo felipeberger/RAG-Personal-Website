@@ -4,9 +4,10 @@ using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Extensions.AI;
 
-// Local dev: load the nearest .env (real environment variables win). Must run before the
+// Local dev only: load the nearest .env (real environment variables win). `dotnet run` is Development through
+// Properties/launchSettings.json; production (environment unset) never reads a .env. Must run before the
 // builder so AzureOpenAI__* variables in .env reach the configuration system too.
-DotEnv.LoadNearest();
+if (Startup.ShouldLoadDotEnv(Environment.GetEnvironmentVariable)) DotEnv.LoadNearest();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,15 +40,26 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
     azure.GetEmbeddingClient(settings.EmbeddingDeployment).AsIEmbeddingGenerator());
 builder.Services.AddSingleton<IChatClient>(
     azure.GetChatClient(settings.ChatDeployment).AsIChatClient());
-builder.Services.AddSingleton<ChatService>();
+builder.Services.AddSingleton(sp => new ChatService(
+    sp.GetRequiredService<KnowledgeStore>(),
+    sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+    sp.GetRequiredService<IChatClient>(),
+    sp.GetRequiredService<ILogger<ChatService>>(),
+    settings.LogQuestionText));
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(settings.AllowedOrigins)
     .WithHeaders("Content-Type")
     .WithMethods("POST")));
 
-// Basic abuse protection: every call costs money. Behind Azure's proxy, set
-// ASPNETCORE_FORWARDEDHEADERS_ENABLED=true so the partition key is the visitor's IP.
+// Behind Azure's proxy every request arrives from the proxy's address. Hosting:TrustForwardedHeaders=true (env
+// Hosting__TrustForwardedHeaders) makes the rate limiter see the visitor's address instead. Off by default: on a
+// directly exposed server X-Forwarded-For is forgeable (see Startup.ConfigureForwardedHeaders).
+var trustForwardedHeaders = builder.Configuration.GetValue<bool>(Startup.TrustForwardedHeadersKey);
+if (trustForwardedHeaders)
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(Startup.ConfigureForwardedHeaders);
+
+// Basic abuse protection: every call costs money. The partition key is the visitor's IP (see above).
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -61,9 +73,27 @@ builder.Services.AddRateLimiter(o =>
         }));
 });
 
+// Kestrel enforces the cap in production (including chunked bodies, which have no Content-Length).
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = ChatRequest.MaxBodyBytes);
+
 var app = builder.Build();
+if (trustForwardedHeaders) app.UseForwardedHeaders(); // first: CORS and the rate limiter must see the real address
 app.UseCors();
 app.UseRateLimiter();
+
+// A declared size over the cap is refused before anything is read or parsed. This also works with the in-process
+// test server, which has no Kestrel limits.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/chat") && context.Request.ContentLength > ChatRequest.MaxBodyBytes)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        await context.Response.WriteAsJsonAsync(new { error = "The request is too large." });
+        return;
+    }
+
+    await next();
+});
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", chunks = store.Count }));
 
@@ -86,7 +116,7 @@ app.MapPost("/api/chat", async (
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Retrieval failed");
+            log.RetrievalFailed(ex);
             return Results.Json(new { error = "The assistant is unavailable right now." },
                 statusCode: StatusCodes.Status502BadGateway);
         }
@@ -113,7 +143,7 @@ app.MapPost("/api/chat", async (
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "Streaming failed");
+            log.StreamingFailed(ex);
             await WriteEvent(res, "error", "The assistant hit a problem. Please try again.", CancellationToken.None);
         }
 
@@ -139,12 +169,46 @@ static string ResolveIndexPath(string configured)
     return File.Exists(besideBinary) ? besideBinary : configured; // let the store report the missing file
 }
 
+// Cached log delegates (CA1848): no per-call formatting or allocation when the level is off.
+internal static class ChatLog
+{
+    private static readonly Action<ILogger, Exception?> RetrievalFailedMessage =
+        LoggerMessage.Define(LogLevel.Error, new EventId(1, nameof(RetrievalFailed)), "Retrieval failed");
+
+    private static readonly Action<ILogger, Exception?> StreamingFailedMessage =
+        LoggerMessage.Define(LogLevel.Error, new EventId(2, nameof(StreamingFailed)), "Streaming failed");
+
+    // Retrieval diagnostics: how many messages, which chunks matched and how well. Never the question
+    // text, unless AzureOpenAI:LogQuestionText is switched on (see ChatService).
+    private static readonly Action<ILogger, int, string, string, Exception?> RetrievedMessage =
+        LoggerMessage.Define<int, string, string>(
+            LogLevel.Information, new EventId(3, nameof(Retrieved)),
+            "Chat retrieval: messages={MessageCount} hits={Hits} scores={Scores}");
+
+    private static readonly Action<ILogger, int, string, string, string, Exception?> RetrievedWithQuestionMessage =
+        LoggerMessage.Define<int, string, string, string>(
+            LogLevel.Information, new EventId(4, nameof(RetrievedWithQuestion)),
+            "Chat retrieval: messages={MessageCount} hits={Hits} scores={Scores} question={Question}");
+
+    public static void Retrieved(this ILogger log, int messageCount, string hits, string scores) =>
+        RetrievedMessage(log, messageCount, hits, scores, null);
+
+    public static void RetrievedWithQuestion(this ILogger log, int messageCount, string hits, string scores, string question) =>
+        RetrievedWithQuestionMessage(log, messageCount, hits, scores, question, null);
+
+    public static void RetrievalFailed(this ILogger log, Exception ex) => RetrievalFailedMessage(log, ex);
+
+    public static void StreamingFailed(this ILogger log, Exception ex) => StreamingFailedMessage(log, ex);
+}
+
 internal sealed class AiSettings
 {
     public string Endpoint { get; set; } = "";
     public string EmbeddingDeployment { get; set; } = "text-embedding-3-small";
     public string ChatDeployment { get; set; } = "chat";
     public string IndexPath { get; set; } = "data/index.json";
+    // Off by default: visitors' questions can contain personal details. Retrieval ids and scores are always logged.
+    public bool LogQuestionText { get; set; }
     // No default here on purpose: the configuration binder APPENDS configured items to an array property's
     // default, so a default would stay allowed next to whatever production sets. appsettings.json carries
     // the local-development origin instead.

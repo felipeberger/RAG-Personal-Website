@@ -1,0 +1,38 @@
+# Weekly dependency PRs. Each one runs the normal CI (format check, analyzers as errors, all tests), so a bump that
+# changes behaviour fails there. Minor and patch updates are grouped into one PR per ecosystem; major updates come
+# as separate PRs. Azure SDK bumps (Azure.AI.OpenAI, Microsoft.Extensions.AI.OpenAI) need a human look: see "Ask
+# first" in AGENTS.md, because DescribeAzureFailure depends on the SDK's exception types.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /api
+      - /tools/ingest
+      - /tests/api.tests
+      - /tests/ingest.tests
+    schedule:
+      interval: weekly
+    groups:
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Keeps the SDK pinned in global.json current. The format check and the analyzers-as-errors build in CI show
+  # whether a new SDK brings new rules to fix.
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly

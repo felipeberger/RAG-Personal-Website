@@ -3,12 +3,12 @@
     "id": "consulting-cv-career-progression",
     "source": "consulting-cv",
     "type": "summary",
-    "title": "Felipe's consulting career progression and earlier regulatory roles",
-    "org": "Emerging Markets Consulting",
+    "title": "Felipe's research and consulting career timeline and earlier regulatory roles",
+    "org": "Emerging Markets Consulting; Blackbox Research",
     "period": "January 2010 - June 2021",
-    "tags": ["consulting", "career", "progression", "cambodia", "laos", "regulatory", "timeline"],
-    "related": ["career-customer-research", "consulting-cv-consultant-role", "consulting-cv-senior-consultant", "consulting-cv-regulatory-legal-background"],
-    "text": "Felipe Berger's consulting career ran from April 2013 to June 2021. He began as a Consultant at Emerging Markets Consulting in Phnom Penh, Cambodia (April 2013 to March 2016), became a Senior Consultant in April 2016, and moved to Vientiane, Laos in January 2017. His latest CV titles this period Senior Customer Research Manager and Consultant. Before consulting he worked in US regulatory roles: Regulatory Analyst at Porzio Life Sciences in 2010 and Regulatory Specialist at QPharma from 2012 to 2013."
+    "tags": ["consulting", "career", "progression", "cambodia", "laos", "singapore", "freelance", "regulatory", "timeline"],
+    "related": ["career-customer-research", "consulting-cv-consultant-role", "consulting-cv-senior-consultant", "consulting-cv-blackbox-research", "consulting-cv-freelance-consulting", "consulting-cv-regulatory-legal-background"],
+    "text": "Felipe Berger's research and consulting career ran from April 2013 to June 2021. He began as a Consultant at Emerging Markets Consulting (EMC) in Phnom Penh, Cambodia (April 2013 to March 2016), became a Senior Consultant in April 2016, and moved to Vientiane, Laos in January 2017. He left EMC in March 2018 to become a Senior Research Manager at Blackbox Research in Singapore, until February 2020. From February 2020 to June 2021 he worked remotely as a freelance consultant for several clients, including EMC, Blackbox Research and Nielsen. Before consulting he worked in US regulatory roles: Regulatory Analyst at Porzio Life Sciences in 2010 and Regulatory Specialist at QPharma from 2012 to 2013."
   },
   {
     "id": "consulting-cv-senior-consultant",
@@ -16,10 +16,10 @@
     "type": "experience",
     "title": "Senior Consultant: managing consulting and research projects across ASEAN",
     "org": "Emerging Markets Consulting",
-    "period": "April 2016 - June 2021",
+    "period": "April 2016 - March 2018",
     "tags": ["senior-consultant", "project-management", "asean", "market-entry", "market-sizing", "feasibility", "m&e", "regulatory-assessment"],
     "related": ["consulting-cv-career-progression", "consulting-cv-business-development", "consulting-cv-team-leadership", "consulting-cv-sector-expertise"],
-    "text": "From April 2016 until his consulting career ended in June 2021, Felipe was a Senior Consultant, based in Phnom Penh until December 2016 and in Vientiane, Laos from January 2017. He managed consulting and industry research projects across the ASEAN region and led over 35 projects, including market entry studies, market sizing, regulatory assessments, feasibility studies and monitoring and evaluation (M&E), for a variety of private-sector and development clients."
+    "text": "From April 2016 to March 2018 Felipe was a Senior Consultant at Emerging Markets Consulting, based in Phnom Penh until December 2016 and in Vientiane, Laos from January 2017. He managed consulting and industry research projects across the ASEAN region and led over 35 projects, including market entry studies, market sizing, regulatory assessments, feasibility studies and monitoring and evaluation (M&E), for a variety of private-sector and development clients."
   },
   {
     "id": "consulting-cv-business-development",
@@ -27,7 +27,7 @@
     "type": "experience",
     "title": "Business development: winning proposals and pitching to clients",
     "org": "Emerging Markets Consulting",
-    "period": "April 2016 - June 2021",
+    "period": "April 2016 - March 2018",
     "tags": ["business-development", "proposals", "pitching", "sales", "cambodia", "lao-pdr", "myanmar"],
     "related": ["consulting-cv-senior-consultant"],
     "text": "As a Senior Consultant, Felipe was responsible for business development. He wrote winning proposals and pitched projects to clients in Cambodia, Lao PDR and Myanmar. Business development for consulting services is one of the skills he lists on his consulting CV."
@@ -38,7 +38,7 @@
     "type": "experience",
     "title": "Leading and building the capacity of local teams",
     "org": "Emerging Markets Consulting",
-    "period": "April 2016 - June 2021",
+    "period": "April 2016 - March 2018",
     "tags": ["leadership", "team-management", "capacity-building", "mentoring", "primary-research", "excel-modelling", "presentation"],
     "related": ["consulting-cv-senior-consultant", "career-customer-research"],
     "text": "As a Senior Consultant, Felipe led a team of four and was responsible for managing local team members and building their capacity in skills such as primary research, report writing, Excel modelling and presentation skills."
@@ -49,7 +49,7 @@
     "type": "skill",
     "title": "Sector expertise: solar energy, labour markets and more",
     "org": "Emerging Markets Consulting",
-    "period": "April 2016 - June 2021",
+    "period": "April 2016 - March 2018",
     "tags": ["solar", "renewable-energy", "labour-market", "telecommunications", "insurance", "garments", "agriculture", "trade-and-investment", "development", "subject-matter-expert"],
     "related": ["consulting-cv-senior-consultant", "projects-consulting-overview", "project-seac-strategic-plan", "project-solar-b2b-market-assessment"],
     "text": "Felipe's consulting projects spanned renewable energy, telecommunications, insurance, garments, agriculture, trade and investment, and international development. He was his firm's subject matter expert on the solar energy sector and on labour market assessments in Cambodia, Laos and Myanmar."
@@ -115,7 +115,7 @@
     "type": "summary",
     "title": "Countries Felipe has worked in across Southeast Asia",
     "org": null,
-    "period": "April 2013 - June 2021",
+    "period": "April 2013 - March 2018",
     "tags": ["fieldwork", "southeast-asia", "cambodia", "myanmar", "thailand", "laos", "philippines", "indonesia", "vietnam", "asean"],
     "related": ["consulting-cv-consultant-role", "consulting-cv-senior-consultant", "consulting-cv-business-development"],
     "text": "As a Consultant, Felipe conducted fieldwork in Cambodia, Myanmar, Thailand, Laos and the Philippines, and worked on projects focusing on Indonesia and Vietnam. As a Senior Consultant he managed projects across the ASEAN region, was based in Cambodia and then Laos, and pitched for clients in Cambodia, Lao PDR and Myanmar."
@@ -174,5 +174,27 @@
     "tags": ["languages", "spanish", "english", "bilingual"],
     "related": [],
     "text": "Felipe Berger is bilingual: he is fluent in both Spanish and English, and has some experience in French and Bislama (Vanuatu)."
+  },
+  {
+    "id": "consulting-cv-blackbox-research",
+    "source": "consulting-cv",
+    "type": "experience",
+    "title": "Senior Research Manager at Blackbox Research (Singapore)",
+    "org": "Blackbox Research",
+    "period": "March 2018 - February 2020",
+    "tags": ["blackbox-research", "singapore", "research-manager", "usability-testing", "ux", "journey-mapping", "design-thinking", "government", "team-management"],
+    "related": ["consulting-cv-career-progression", "career-customer-research", "consulting-cv-freelance-consulting", "background-research-to-engineering"],
+    "text": "From March 2018 to February 2020 Felipe was a Senior Research Manager at Blackbox Research in Singapore. He managed a team of four, made up of three analysts and one research manager who reported to him, delivering behavioural insights studies and qualitative research projects. He conducted usability testing, UI/UX analysis and journey mapping for public-facing government websites, mobile apps and physical service centres, and the insights were used to improve the user experience and journey. He also coordinated and facilitated design-thinking workshops with end-users, designers and product managers to improve the usability and relevance of electronic services provided to migrants and blue-collar workers."
+  },
+  {
+    "id": "consulting-cv-freelance-consulting",
+    "source": "consulting-cv",
+    "type": "experience",
+    "title": "Freelance consultant for EMC, Blackbox Research and Nielsen (remote)",
+    "org": "Freelance; clients included Emerging Markets Consulting, Blackbox Research and Nielsen",
+    "period": "February 2020 - June 2021",
+    "tags": ["freelance", "consulting", "remote", "emc", "blackbox-research", "nielsen", "customer-research", "user-research"],
+    "related": ["consulting-cv-career-progression", "career-customer-research", "consulting-cv-blackbox-research", "background-research-to-engineering"],
+    "text": "From February 2020 to June 2021 Felipe worked remotely as a freelance consultant for several clients, including Emerging Markets Consulting (EMC), Blackbox Research and Nielsen. His freelance work included analysing in-depth interview and focus group data on supermarket shopping behaviour for a major online supermarket in Singapore, identifying the key pain points and barriers users experienced on its website. He also interviewed lawyers about their use of technology, the barriers to adopting it and their needs from legal software, outlining how those needs differ with the size and area of expertise of each law firm."
   }
 ]

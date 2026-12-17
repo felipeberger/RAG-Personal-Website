@@ -7,7 +7,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["testing", "factorybot", "mocking", "pricing", "initiative", "upstream-apis"],
-    "related": ["cardcastle-legacy-testing"],
+    "related": ["cardcastle-legacy-testing", "story-upstream-tests-reflection"],
     "text": "At CardCastle the business depended on upstream pricing sources whose payload structures were vastly different. The backend had no tests for them: correctness relied on manual testing when each source was implemented, then manual debugging when price update jobs failed. The test suite also did not allow external connections. Felipe took the initiative to create representations of the pricing payloads using the Test Data Builder pattern (FactoryBot), so a payload could be generated at any size, and mocked the upstream responses so the Service Models ran end to end on mocked data instead of mocking the service model's return value. This gave a core business process test coverage for the first time, and sped up pricing-job development because it could run in a spec instead of slow API calls that downloaded files."
   },
   {
@@ -40,7 +40,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["inventory", "new-feature", "customer-research", "focus-group", "product", "architecture"],
-    "related": ["cardcastle-inventory"],
+    "related": ["cardcastle-inventory", "story-inventory-system-reflection"],
     "text": "An inventory management system had always been on CardCastle's roadmap. Engineering and customer service designed a chaos-warehousing-based system meant to work for users of various sizes, and a focus group validated the initial design. Felipe was responsible for implementing and testing it. He helped draft the focus group discussion guide, drawing on his earlier customer research experience, and analyzed the results to finalize the system architecture. He implemented the system as designed but found areas to improve, and the final version had fewer classes and models than the initial design while keeping all the expected features."
   },
   {
@@ -62,7 +62,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["performance", "sql", "postgresql", "n+1", "indexing", "explain-analyze", "activerecord", "debugging"],
-    "related": ["cardcastle-performance"],
+    "related": ["cardcastle-performance", "story-sql-performance-reflection"],
     "text": "Some queries at CardCastle were sporadically timing out for key users when the database was under heavy load, and for some users they were getting steadily slower. The goal was to improve performance for key customers and for the system under load. Observability tooling flagged several slow routes, including N+1 queries. Felipe used EXPLAIN ANALYZE and the observability tools to find the slow queries and understand their plans, and reproduced the problem in the staging database by reading and writing large numbers of records, which also let him test fixes. The fixes were hand-written SQL in place of ActiveRecord for the worst queries, better and covering indexes, and batch record creation with INSERT instead of the Rails ORM. Large queries and record creation stopped timing out and ran faster."
   },
   {
@@ -84,7 +84,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["exports", "performance", "refactoring", "batching", "temporary-tables", "csv", "scale"],
-    "related": ["cardcastle-performance"],
+    "related": ["cardcastle-performance", "story-exporter-refactor-reflection"],
     "text": "The export system was a core CardCastle feature, but its performance degraded as the number and size of exports grew, sometimes causing jobs to fail. Felipe worked with a senior engineer to redesign it: instead of instantiating every record before pulling its data into the CSV, the new design used temporary tables and inserted data directly into the CSV in batches. Performance improved by over 70% for the largest exports, and the redesign made it much easier to add new exporters."
   },
   {
@@ -106,7 +106,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["bug-fixing", "pricing", "sql", "migrations", "materialized-views", "integration-tests", "debugging"],
-    "related": ["cardcastle-legacy-testing", "cardcastle-support"],
+    "related": ["cardcastle-legacy-testing", "cardcastle-support", "story-pricing-bugs-reflection"],
     "text": "Pricing information across CardCastle's platform began showing incorrect, internally inconsistent and wrongly counted values after the price models were extended with more data and materialized views were introduced to aggregate pricing. Felipe asked for sample payloads and traced the problem to a recent migration that extended the price records: legacy table joins were pulling in unexpected data, while newer joins accounted for the extended records. He fixed it by moving the price joins into a helper class that generates the SQL instead of hardcoding it in each place. He also built an integration test suite that compares endpoints providing related pricing data under the same context. All price endpoints now share the same logic and response payload, and the cross-cutting tests keep them aligned."
   },
   {
@@ -128,7 +128,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["rust", "microservice", "background-jobs", "performance", "migration", "learning", "third-party-data"],
-    "related": ["cardcastle-rust-migration"],
+    "related": ["cardcastle-rust-migration", "story-rust-migration-reflection"],
     "text": "At CardCastle, Felipe worked on migrating a daily background job to a Rust microservice. The job pulled large amounts of data from a third-party source to populate price records and took about 12 hours to run. He learned Rust and its ecosystem while recreating the functionality: pulling and parsing the third-party data, matching it against existing records, and returning data the backend could easily ingest to batch-create price records. The key insight was that Rails was slow at heavy computation while Rust could parse the data far faster and diff the current and new data, so the backend only had to insert what the service returned. Execution time dropped by 66%. This was not an end-to-end project owned by him alone."
   },
   {

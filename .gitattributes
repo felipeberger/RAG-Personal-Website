@@ -1,3 +1,8 @@
+# Keep line endings LF on every machine: `dotnet format --verify-no-changes` (CI) fails on CRLF.
+* text=auto eol=lf
+
 data/index.json binary linguist-generated=true
+*.woff2 binary
+
 # Byte-exact wire-format sample shared by the API tests and the web tests: never convert line endings.
 tests/shared/*.sample.txt -text

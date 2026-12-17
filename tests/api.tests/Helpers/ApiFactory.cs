@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace ApiTests.Helpers;
 
@@ -19,10 +20,19 @@ internal sealed class ApiFactory(
     FakeEmbedder embedder,
     IChatClient chat,
     string? embeddingDeployment = "test-deployment",
-    string[]? allowedOrigins = null) : WebApplicationFactory<Program>
+    string[]? allowedOrigins = null,
+    bool logQuestionText = false,
+    LogCapture? logs = null,
+    bool trustForwardedHeaders = false,
+    string? allowedHosts = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (trustForwardedHeaders) builder.UseSetting(Startup.TrustForwardedHeadersKey, "true");
+        if (allowedHosts is not null) builder.UseSetting("AllowedHosts", allowedHosts);
+        if (logQuestionText) builder.UseSetting("AzureOpenAI:LogQuestionText", "true");
+        if (logs is not null) builder.ConfigureLogging(l => l.AddProvider(logs));
+
         // Program.cs requires an endpoint; the fakes below mean it is never contacted.
         builder.UseSetting("AzureOpenAI:Endpoint", "https://fake.openai.azure.com/");
         builder.UseSetting("AzureOpenAI:IndexPath", index.Path);
@@ -46,7 +56,7 @@ internal static class Sse
     public sealed record Event(string Name, string RawData)
     {
         /// <summary>The payload decoded from JSON (the API JSON-encodes every payload).</summary>
-        public JsonElement Data => JsonDocument.Parse(RawData).RootElement;
+        public JsonElement Data => JsonElement.Parse(RawData);
     }
 
     /// <summary>Events are separated by a blank line; each has "event:" and one or more "data:" lines.</summary>
@@ -59,8 +69,8 @@ internal static class Sse
             var data = new List<string>();
             foreach (var line in block.Split('\n'))
             {
-                if (line.StartsWith("event:")) name = line[6..].Trim();
-                else if (line.StartsWith("data:")) data.Add(line[5..].TrimStart());
+                if (line.StartsWith("event:", StringComparison.Ordinal)) name = line[6..].Trim();
+                else if (line.StartsWith("data:", StringComparison.Ordinal)) data.Add(line[5..].TrimStart());
             }
             if (data.Count > 0) events.Add(new Event(name, string.Join("\n", data)));
         }

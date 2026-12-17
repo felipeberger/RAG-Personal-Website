@@ -6,9 +6,9 @@
     "title": "Project: Felipe's personal website with an AI chat agent",
     "org": null,
     "period": "2026",
-    "tags": ["personal-project", "rag", "dotnet", "azure", "react", "typescript", "azure-openai", "bicep", "azd"],
+    "tags": ["personal-project", "rag", "dotnet", "azure", "react", "typescript", "azure-openai", "github-actions"],
     "related": ["project-ingest-tool", "learning-dotnet-azure", "skills-cloud-tools"],
-    "text": "Felipe is building this personal website himself: CV pages plus a chat agent that answers visitors' questions about his CV, projects and skills. The agent uses retrieval-augmented generation (RAG) over a small knowledge base of text chunks written from his CVs and project stories. The backend is an ASP.NET Core minimal API on Azure and the frontend is React with TypeScript (Vite) on Azure Static Web Apps. It uses Azure OpenAI embedding and chat deployments with managed identity instead of API keys. Infrastructure is defined with Bicep and azd, and deployed through GitHub Actions with OIDC."
+    "text": "Felipe is building this personal website himself: CV pages plus a chat agent that answers visitors' questions about his CV, projects and skills. The agent uses retrieval-augmented generation (RAG) over a small knowledge base of text chunks written from his CVs and project stories. The backend is an ASP.NET Core minimal API and the frontend is React with TypeScript (Vite). It uses Azure OpenAI embedding and chat deployments and authenticates with DefaultAzureCredential (managed identity when running in Azure) instead of API keys. GitHub Actions builds and tests the backend, the ingestion tool and the frontend on every push."
   },
   {
     "id": "project-ingest-tool",
@@ -19,7 +19,7 @@
     "period": "2026",
     "tags": ["personal-project", "csharp", "dotnet", "embeddings", "azure-openai", "xunit", "github-actions", "ci"],
     "related": ["project-personal-website", "learning-dotnet-azure"],
-    "text": "Felipe wrote a C# ingestion tool for his personal website's chat agent. It reads the knowledge base's chunk files, validates them (duplicate or empty ids, empty text, invalid JSON), embeds each chunk's title and text with an Azure OpenAI embedding deployment, and writes a single index.json that the API loads at startup. Re-runs are incremental: only chunks whose content or embedding deployment changed are re-embedded, and the index is written atomically. It has dry-run and force modes, xUnit tests, and a GitHub Actions workflow that builds, tests and validates the data on every push."
+    "text": "Felipe wrote a C# ingestion tool for his personal website's chat agent. It reads the knowledge base's chunk files, validates them (duplicate or empty ids, empty text, invalid JSON, links to chunks that do not exist), embeds each chunk's title and text with an Azure OpenAI embedding deployment, and writes a single index.json that the API loads at startup. Re-runs are incremental: only chunks whose content, embedding deployment or endpoint changed are re-embedded, and the index is written atomically. It has dry-run, force and check modes, xUnit tests, and a GitHub Actions workflow that builds, tests and validates the data on every push, including a check that the committed index matches the chunk files."
   },
   {
     "id": "learning-dotnet-azure",

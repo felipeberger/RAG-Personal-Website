@@ -1,40 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { cv } from './cv';
-import { downloadCvPdf } from './CvPdf';
-
-const SECTION_DELAY_MS = 180; // ms between section reveals
+import { downloadCvPdf } from './downloadCv';
 
 export default function CvView() {
   const [downloading, setDownloading] = useState(false);
-  const [visibleSections, setVisibleSections] = useState<Set<number>>(new Set());
+  const [error, setError] = useState<string | null>(null);
 
   const handleDownload = async () => {
     if (downloading) return;
     setDownloading(true);
+    setError(null);
     try {
       await downloadCvPdf();
     } catch {
-      alert("Sorry, couldn't generate the PDF. Try again?");
+      setError("Sorry, couldn't generate the PDF. Try again?");
     } finally {
       setDownloading(false);
     }
   };
-
-  // Stagger section reveals on mount
-  useEffect(() => {
-    const totalSections = 2 + cv.experience.length + 4; // header + summary + experience groups + education + certs + skills + languages
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const timer = setTimeout(() => {
-      for (let i = 0; i < totalSections; i++) {
-        const innerTimer = setTimeout(() => setVisibleSections((prev) => new Set([...prev, i])), i * SECTION_DELAY_MS);
-        timers.push(innerTimer);
-      }
-    }, 50); // small initial delay
-    return () => {
-      clearTimeout(timer);
-      timers.forEach((t) => clearTimeout(t));
-    };
-  }, []);
 
   const sections = [
     // Header (index 0)
@@ -58,6 +41,11 @@ export default function CvView() {
         >
           {downloading ? 'Generating…' : 'Download PDF'}
         </button>
+        {error && (
+          <p className="cv-status" role="status">
+            {error}
+          </p>
+        )}
       </header>
     ),
     // Summary (index 1)
@@ -141,14 +129,7 @@ export default function CvView() {
 
   return (
     <article className="cv" aria-label={`${cv.name}'s CV`}>
-      {sections.map((section, index) => (
-        <div
-          key={section.key}
-          className={`cv-section ${visibleSections.has(index) ? 'visible' : ''}`}
-        >
-          {section}
-        </div>
-      ))}
+      {sections}
     </article>
   );
 }

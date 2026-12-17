@@ -65,6 +65,41 @@ public class ApiHttpTests
         Assert.Equal(System.Text.Json.JsonValueKind.Object, events[^1].Data.ValueKind);
     }
 
+    // ---------- Retrieval logging ----------
+
+    private static IEnumerable<LogEntry> RetrievalLogs(LogCapture logs) =>
+        logs.Entries.Where(e => e.Message.StartsWith("Chat retrieval:", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Chat_LogsRetrievedIdsAndScores_ButNotTheQuestion()
+    {
+        using var index = NewIndex();
+        var logs = new LogCapture();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"), logs: logs);
+
+        await api.CreateClient().PostAsJsonAsync("/api/chat", Ask());
+
+        var entry = Assert.Single(RetrievalLogs(logs));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Information, entry.Level);
+        Assert.Contains("hits=c0,c1,c2,c3", entry.Message);
+        Assert.Contains("scores=1.000,", entry.Message);
+        Assert.DoesNotContain(Question, entry.Message);
+        Assert.DoesNotContain("question=", entry.Message);
+    }
+
+    [Fact]
+    public async Task Chat_LogsTheQuestionText_OnlyWhenTheSettingIsOn()
+    {
+        using var index = NewIndex();
+        var logs = new LogCapture();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"),
+            logQuestionText: true, logs: logs);
+
+        await api.CreateClient().PostAsJsonAsync("/api/chat", Ask());
+
+        Assert.Contains($"question=\"{Question}\"", Assert.Single(RetrievalLogs(logs)).Message);
+    }
+
     [Fact]
     public async Task Chat_EventsUseTheExactWireFormat()
     {
@@ -111,7 +146,7 @@ public class ApiHttpTests
     }
 
     [Fact]
-    public async Task Chat_ShortFollowUp_IsEmbeddedTogetherWithThePreviousQuestion()
+    public async Task Chat_ShortFollowUp_IsEmbeddedAloneAndWithThePreviousQuestion()
     {
         using var index = NewIndex();
         var embedder = new FakeEmbedder([1f, 0f]);
@@ -128,7 +163,7 @@ public class ApiHttpTests
 
         await (await api.CreateClient().PostAsJsonAsync("/api/chat", request)).Content.ReadAsStringAsync();
 
-        Assert.Equal(["What did he build at Acme?\nand the Rust part?"], Assert.Single(embedder.Calls));
+        Assert.Equal(["and the Rust part?", "What did he build at Acme?\nand the Rust part?"], Assert.Single(embedder.Calls));
     }
 
     [Fact]
@@ -202,6 +237,38 @@ public class ApiHttpTests
         var response = await api.CreateClient().PostAsJsonAsync("/api/chat", Ask(new string('x', ChatRequest.MaxContentLength + 1)));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Chat_BodyOverTheSizeCap_Returns413_BeforeAnythingIsParsedOrSent()
+    {
+        using var index = NewIndex();
+        var embedder = new FakeEmbedder([1f, 0f]);
+        var chat = new FakeChatClient("x");
+        await using var api = new ApiFactory(index, embedder, chat);
+        var padding = new string(' ', ChatRequest.MaxBodyBytes + 1); // valid JSON whitespace, so only the size is wrong
+
+        var response = await api.CreateClient().PostAsync("/api/chat", Json($$"""{"messages":[{"role":"user","content":"hi"}]}{{padding}}"""));
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("too large", body);
+        Assert.DoesNotContain("messages", body); // nothing about the request is echoed back
+        Assert.Empty(embedder.Calls);
+        Assert.Empty(chat.Messages);
+    }
+
+    [Fact]
+    public async Task Chat_BodyJustUnderTheSizeCap_IsStillProcessed()
+    {
+        using var index = NewIndex();
+        await using var api = new ApiFactory(index, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"));
+        var json = """{"messages":[{"role":"user","content":"Tell me about the whole career history please"}]}""";
+        var padding = new string(' ', ChatRequest.MaxBodyBytes - json.Length);
+
+        var response = await api.CreateClient().PostAsync("/api/chat", Json(json + padding));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Theory]
@@ -458,7 +525,7 @@ public class ApiHttpTests
     public async Task Startup_RefusesAMissingIndexFile()
     {
         using var index = NewIndex();
-        var missing = new TempIndex(2); // a valid index we then delete, leaving a path to nothing
+        var missing = new TempIndex(2, TempIndex.Fan(1)); // a valid index we then delete, leaving a path to nothing
         missing.Dispose();
         await using var api = new ApiFactory(missing, new FakeEmbedder([1f, 0f]), new FakeChatClient("x"));
 

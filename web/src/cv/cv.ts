@@ -1,5 +1,6 @@
-// The CV shown when a visitor asks to see it. Every line comes from the chunk files in data/.
-// If you change the chunks, update this file too (the chat answers from the chunks, this page does not).
+// The CV shown when a visitor asks to see it. The chat answers from the chunk files in data/, this page does not,
+// so every employer, school and certification here (and every year in its period) must also be in a chunk:
+// cv.chunks.test.ts fails when the two drift apart. If you change one, change the other.
 
 export interface Role {
   title: string;
@@ -20,7 +21,7 @@ export const cv = {
   links: {
     github: 'https://github.com/felipeberger',
     linkedin: 'https://linkedin.com/in/felipe-berger',
-    email: 'felipecberger@gmail.com',
+    email: 'contact@felipeberger.dev',
   },
   summary:
     'Product-minded software engineer with 4+ years of experience designing, building and maintaining backend services, APIs, third-party integrations and data-intensive systems. Experienced in Ruby on Rails, PostgreSQL and production debugging, with a focus on reliability, performance, testing and maintainable architecture. Has taken features from customer research through to production, and supported systems used by 150k+ users while working directly with users and stakeholders to solve complex problems.',
@@ -70,32 +71,43 @@ export const cv = {
       roles: [
         {
           title: 'Freelance Consultant',
-          org: 'Self-employed, Australia and Vanuatu',
+          org: 'Self-employed, remote',
           period: 'February 2020 – June 2021',
           bullets: [
-            'Analysed in-depth interview and focus group discussion data on supermarket shopping behaviour for a major online supermarket in Singapore, identifying key painpoints and barriers users experienced while using the website',
-            'Interviewed lawyers about their current use of technology, barriers to adoption, and needs from legal software, outlining how needs differ  depending on size and area of expertise of each legal firm'
+            'Worked remotely for several clients, including Emerging Markets Consulting, Blackbox Research and Nielsen.',
+            'Analysed in-depth interview and focus group discussion data on supermarket shopping behaviour for a major online supermarket in Singapore, identifying the key pain points and barriers users experienced on its website.',
+            'Interviewed lawyers about their use of technology, barriers to adoption and needs from legal software, outlining how those needs differ with the size and area of expertise of each law firm.',
           ],
         },
         {
           title: 'Senior Research Manager',
           org: 'Blackbox Research, Singapore',
-          period: 'March 2018 – Feb 2020',
+          period: 'March 2018 – February 2020',
           bullets: [
-            'Managed a team of 3 analysts and 1 research manager to deliver behavioural insights studies and qualitative research projects',
-            'Conducted usability testing, UI/UX analysis, and journey mapping for public-facing government websites, mobile apps, and physical service centres. Insights were used to improve the user experience and journey',
-            'Coordinated and facilitated design-thinking workshops with end-users, designers, and product managers to improve usability and relevance of electronic services provided to migrants and blue collar workers'
+            'Managed a team of 3 analysts and 1 research manager to deliver behavioural insights studies and qualitative research projects.',
+            'Conducted usability testing, UI/UX analysis and journey mapping for public-facing government websites, mobile apps and physical service centres. Insights were used to improve the user experience and journey.',
+            'Coordinated and facilitated design-thinking workshops with end-users, designers and product managers to improve the usability and relevance of electronic services provided to migrants and blue-collar workers.',
           ],
         },
         {
-          title: 'Consultant / Senior Consultant',
-          org: 'Emerging Markets Consulting, SE Asia',
-          period: 'April 2013 – June 2021',
+          title: 'Senior Consultant',
+          org: 'Emerging Markets Consulting, Cambodia and Laos',
+          period: 'April 2016 – March 2018',
           bullets: [
             'Led over 35 projects and a team of four across Southeast Asia for government, business and NGO clients, including market entry studies, market sizing, regulatory assessments, feasibility studies and monitoring and evaluation.',
             'Ran in-depth interviews, focus groups and co-creation workshops with business owners and service users.',
             'Wrote winning proposals and pitched to clients in Cambodia, Lao PDR and Myanmar.',
             'Subject matter expert on solar energy and on labour market assessments.',
+          ],
+        },
+        {
+          title: 'Consultant',
+          org: 'Emerging Markets Consulting, Cambodia',
+          period: 'April 2013 – March 2016',
+          bullets: [
+            'Managed projects end to end: methodology, secondary and primary research, team and resource management, report writing and client presentations.',
+            'Managed a market analysis and 10-year demand model of the Cambodian beer market for an international fund worth $110 million.',
+            'Managed market entry studies for a regional coffee chain expanding into Myanmar and an international life insurance company expanding into Cambodia.',
           ],
         },
         {

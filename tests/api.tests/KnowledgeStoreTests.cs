@@ -5,6 +5,8 @@ namespace ApiTests;
 
 public class KnowledgeStoreTests
 {
+    private static readonly float[] UnitX = [1f, 0f];
+
     // ---------- Loading ----------
 
     [Fact]
@@ -47,12 +49,101 @@ public class KnowledgeStoreTests
         finally { File.Delete(path); }
     }
 
+    // ---------- Startup validation: a bad index fails at load with a message, not on every question ----------
+
     [Fact]
     public void DuplicateIds_AreRejectedAtLoad()
     {
         var chunk = TempIndex.Chunk("same", [1f, 0f]);
 
-        Assert.Throws<ArgumentException>(() => new TempIndex(2, chunk, chunk));
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2, chunk, chunk));
+
+        Assert.Contains("duplicate chunk id 'same'", ex.Message);
+    }
+
+    [Fact]
+    public void VectorOfTheWrongLength_IsRejectedAtLoad_NamingTheChunkAndTheFile()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            new TempIndex(2, TempIndex.Chunk("ok", [1f, 0f]), TempIndex.Chunk("bad", [1f, 0f, 0f])));
+
+        Assert.Contains("'bad'", ex.Message);
+        Assert.Contains("3 dimensions", ex.Message);
+        Assert.Contains("says 2", ex.Message);
+        Assert.Contains("api-test-", ex.Message); // the file path
+        Assert.DoesNotContain("'ok'", ex.Message);
+    }
+
+    [Fact]
+    public void EmptyVector_IsRejectedAtLoad()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2, TempIndex.Chunk("empty", [])));
+
+        Assert.Contains("'empty'", ex.Message);
+    }
+
+    [Fact]
+    public void IndexWithNoChunks_IsRejectedAtLoad()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => new TempIndex(2));
+
+        Assert.Contains("no chunks", ex.Message);
+    }
+
+    [Fact]
+    public void NullChunkList_IsRejectedAtLoad()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"embeddingDeployment":"d","dimensions":2,"createdUtc":"2024-01-01T00:00:00Z","chunks":null}""");
+
+            var ex = Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+
+            Assert.Contains("no chunks", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void NullChunkEntry_IsRejectedAtLoad()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"embeddingDeployment":"d","dimensions":2,"createdUtc":"2024-01-01T00:00:00Z","chunks":[null]}""");
+
+            Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void NonPositiveDimensions_AreRejectedAtLoad(int dimensions)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""
+                {"embeddingDeployment":"d","dimensions":{{dimensions}},"createdUtc":"2024-01-01T00:00:00Z","chunks":[
+                  {"id":"a","type":"t","title":"T","text":"B","source":"s","tags":[],"related":[],"file":"f","hash":"H","vector":[1,0]}]}
+                """);
+
+            var ex = Assert.Throws<InvalidDataException>(() => new KnowledgeStore(path));
+
+            Assert.Contains("dimensions", ex.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void ValidIndex_StillLoads()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(3));
+
+        Assert.Equal(3, index.Store.Count);
     }
 
     [Fact]
@@ -91,7 +182,7 @@ public class KnowledgeStoreTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(6));
 
-        var hits = index.Store.Search(new[] { 1f, 0f }, 4);
+        var hits = index.Store.Search(UnitX, 4);
 
         Assert.Equal(["c0", "c1", "c2", "c3"], hits.Select(h => h.Chunk.Id));
         Assert.Equal(hits.Select(h => h.Score).OrderByDescending(s => s), hits.Select(h => h.Score));
@@ -112,7 +203,7 @@ public class KnowledgeStoreTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(3));
 
-        Assert.Equal(3, index.Store.Search(new[] { 1f, 0f }, 100).Count);
+        Assert.Equal(3, index.Store.Search(UnitX, 100).Count);
     }
 
     [Theory]
@@ -122,15 +213,7 @@ public class KnowledgeStoreTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(3));
 
-        Assert.Empty(index.Store.Search(new[] { 1f, 0f }, top));
-    }
-
-    [Fact]
-    public void Search_EmptyIndex_ReturnsNothing()
-    {
-        using var index = new TempIndex(2);
-
-        Assert.Empty(index.Store.Search(new[] { 1f, 0f }, 4));
+        Assert.Empty(index.Store.Search(UnitX, top));
     }
 
     [Fact]
@@ -139,7 +222,7 @@ public class KnowledgeStoreTests
         using var index = new TempIndex(2,
             TempIndex.Chunk("first", [1f, 0f]), TempIndex.Chunk("second", [1f, 0f]), TempIndex.Chunk("third", [1f, 0f]));
 
-        var hits = index.Store.Search(new[] { 1f, 0f }, 3);
+        var hits = index.Store.Search(UnitX, 3);
 
         Assert.Equal(["first", "second", "third"], hits.Select(h => h.Chunk.Id));
     }
@@ -149,8 +232,11 @@ public class KnowledgeStoreTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(4));
 
-        var small = index.Store.Search(new[] { 0.001f, 0f }, 4).Select(h => h.Chunk.Id);
-        var large = index.Store.Search(new[] { 1000f, 0f }, 4).Select(h => h.Chunk.Id);
+        float[] tiny = [0.001f, 0f];
+        float[] huge = [1000f, 0f];
+
+        var small = index.Store.Search(tiny, 4).Select(h => h.Chunk.Id);
+        var large = index.Store.Search(huge, 4).Select(h => h.Chunk.Id);
 
         Assert.Equal(small, large);
     }
@@ -160,7 +246,9 @@ public class KnowledgeStoreTests
     {
         using var index = new TempIndex(2, TempIndex.Fan(3));
 
-        var hits = index.Store.Search(new[] { 0f, 0f }, 3);
+        float[] zero = [0f, 0f];
+
+        var hits = index.Store.Search(zero, 3);
 
         Assert.Equal(3, hits.Count); // scores are meaningless (NaN or 0), but the call must not crash
     }
@@ -179,13 +267,16 @@ public class KnowledgeStoreTests
         Assert.Contains("same deployment", ex.Message);
     }
 
-    [Fact]
-    public void Search_ChunkWhoseVectorHasTheWrongLength_ThrowsRatherThanRankingGarbage()
-    {
-        // A corrupt index. ingest --check exists to catch this before it is deployed.
-        using var index = new TempIndex(2, TempIndex.Chunk("ok", [1f, 0f]), TempIndex.Chunk("bad", [1f, 0f, 0f]));
+    // ---------- Find ----------
 
-        Assert.Throws<ArgumentException>(() => index.Store.Search(new[] { 1f, 0f }, 2));
+    [Fact]
+    public void Find_ReturnsTheChunkById_OrNullWhenUnknown()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(3));
+
+        Assert.Equal("c1", index.Store.Find("c1")?.Id);
+        Assert.Null(index.Store.Find("ghost"));
+        Assert.Null(index.Store.Find(""));
     }
 
     // ---------- Related ----------
@@ -194,7 +285,7 @@ public class KnowledgeStoreTests
     public void Related_ReturnsLinkedChunks_InLinkOrder()
     {
         using var index = new TempIndex(2, TempIndex.Fan(5, i => i == 0 ? ["c3", "c1"] : []));
-        var c0 = index.Store.Search(new[] { 1f, 0f }, 1)[0].Chunk;
+        var c0 = index.Store.Search(UnitX, 1)[0].Chunk;
 
         Assert.Equal(["c3", "c1"], index.Store.Related(c0).Select(c => c.Id));
     }
@@ -203,7 +294,7 @@ public class KnowledgeStoreTests
     public void Related_SkipsUnknownIds()
     {
         using var index = new TempIndex(2, TempIndex.Fan(3, i => i == 0 ? ["ghost", "c2", "also-missing"] : []));
-        var c0 = index.Store.Search(new[] { 1f, 0f }, 1)[0].Chunk;
+        var c0 = index.Store.Search(UnitX, 1)[0].Chunk;
 
         Assert.Equal(["c2"], index.Store.Related(c0).Select(c => c.Id));
     }
@@ -212,7 +303,7 @@ public class KnowledgeStoreTests
     public void Related_NoLinks_IsEmpty()
     {
         using var index = new TempIndex(2, TempIndex.Fan(2));
-        var c0 = index.Store.Search(new[] { 1f, 0f }, 1)[0].Chunk;
+        var c0 = index.Store.Search(UnitX, 1)[0].Chunk;
 
         Assert.Empty(index.Store.Related(c0));
     }
@@ -222,7 +313,7 @@ public class KnowledgeStoreTests
     {
         // The store does not de-duplicate; ChatService.Expand does (see ExpandTests).
         using var index = new TempIndex(2, TempIndex.Fan(3, i => i == 0 ? ["c1", "c1"] : []));
-        var c0 = index.Store.Search(new[] { 1f, 0f }, 1)[0].Chunk;
+        var c0 = index.Store.Search(UnitX, 1)[0].Chunk;
 
         Assert.Equal(["c1", "c1"], index.Store.Related(c0).Select(c => c.Id));
     }
