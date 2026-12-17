@@ -7,7 +7,11 @@ name: Deploy
 # each push to main shows one skipped run of this workflow and nothing else happens. A `workflow_run` workflow always
 # runs the copy on main, so its first real run can only happen after it has been merged.
 #
-# Rollback: Actions > Deploy > Run workflow, `ref` = an earlier commit on main that passed CI.
+# Manual run: Actions > Deploy > Run workflow deploys the commit the run is started from ("Use workflow from"). For a
+# rollback, tag an earlier commit of main that passed CI (git tag rollback-NAME <sha> && git push origin rollback-NAME)
+# and start the run from that tag. The commit is deliberately NOT a free-text input: a run that builds and executes a
+# revision named in a form field is what CodeQL's cache-poisoning rule flags. The gate still requires the commit to be
+# an ancestor of main with a successful CI run.
 #
 # No secrets: Azure sign-in is OIDC (azure/login, ids from repository variables). Static Web Apps cannot be
 # deployed to with OIDC alone, so the deploy job reads its deployment token from Azure at run time (after the OIDC
@@ -20,10 +24,6 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      ref:
-        description: Commit SHA, tag or branch on main to deploy (empty = tip of main). It must have passed CI.
-        required: false
-        type: string
       chat_probe:
         description: Also ask one real question through /api/chat (one model call; proves the managed identity works)
         required: false
@@ -60,7 +60,7 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          INPUT_REF: ${{ inputs.ref }}
+          DISPATCH_SHA: ${{ github.sha }}
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -84,12 +84,8 @@ jobs:
 
           main_tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
           if [ "$EVENT" = workflow_dispatch ]; then
-            ref=${INPUT_REF:-main}
-            if ! [[ $ref =~ ^[A-Za-z0-9._/-]{1,100}$ ]]; then
-              echo "::error::'$ref' is not a plain commit SHA, tag or branch name"
-              exit 1
-            fi
-            sha=$(gh api "repos/$REPO/commits/$ref" --jq .sha)
+            # The commit the run was started from (a branch, or a tag on an older commit for a rollback).
+            sha=$DISPATCH_SHA
           else
             sha=$RUN_SHA
           fi

@@ -154,6 +154,20 @@ public class DeployWorkflowTests
     }
 
     [Fact]
+    public void ManualRun_DeploysTheCommitItWasStartedFrom_NotOneTypedIntoAForm()
+    {
+        // A manual run that builds and runs a revision named in an input is what CodeQL flags
+        // (actions/cache-poisoning/poisonable-step). The only input is the optional chat probe.
+        var yaml = Deploy();
+
+        Assert.DoesNotContain("inputs.ref", yaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("INPUT_REF", yaml, StringComparison.Ordinal);
+        Assert.Contains("DISPATCH_SHA: ${{ github.sha }}", yaml, StringComparison.Ordinal);
+        var inputs = Regex.Match(yaml, @"(?m)^    inputs:\r?\n((?:      .*\r?\n|\r?\n)+)").Groups[1].Value;
+        Assert.Equal(["chat_probe"], Regex.Matches(inputs, @"(?m)^      ([a-z_]+):\s*$").Select(m => m.Groups[1].Value));
+    }
+
+    [Fact]
     public void Deploy_NeverWritesToGithubEnvOrPath()
     {
         // Values read from the checked-out commit (a manual run may pick any commit on main) must not be able to
