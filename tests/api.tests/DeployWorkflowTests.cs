@@ -170,6 +170,8 @@ public class DeployWorkflowTests
         // reads is a cache-poisoning route (CodeQL: actions/cache-poisoning). Comments may mention the word.
         Assert.DoesNotMatch(@"(?m)^\s*(cache|cache-dependency-path|path-cache):", Deploy());
         Assert.DoesNotContain("actions/cache", Deploy(), StringComparison.Ordinal);
+        // setup-node caches by itself when package.json names a package manager; the deploy build must say no.
+        Assert.Contains("package-manager-cache: false", Jobs(Deploy())["build-web"], StringComparison.Ordinal);
     }
 
     [Fact]
