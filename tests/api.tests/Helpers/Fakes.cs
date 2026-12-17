@@ -104,6 +104,28 @@ internal sealed class FakeEmbedder(float[] vector) : IEmbeddingGenerator<string,
     public void Dispose() { }
 }
 
+/// <summary>
+/// Embedding generator that picks the vector for each input, so one request can look like two different questions
+/// (for example a short question alone and the same question with the previous one in front). Records every call.
+/// </summary>
+internal sealed class ScriptedEmbedder(Func<string, float[]> vectorFor, int? returnCount = null) : IEmbeddingGenerator<string, Embedding<float>>
+{
+    public List<List<string>> Calls { get; } = [];
+
+    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+        IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var inputs = values.ToList();
+        Calls.Add(inputs);
+        var result = new GeneratedEmbeddings<Embedding<float>>();
+        foreach (var input in inputs.Take(returnCount ?? inputs.Count)) result.Add(new Embedding<float>(vectorFor(input)));
+        return Task.FromResult(result);
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    public void Dispose() { }
+}
+
 /// <summary>Chat client that records the request it receives and streams back fixed fragments.</summary>
 internal sealed class FakeChatClient(params string[] fragments) : IChatClient
 {

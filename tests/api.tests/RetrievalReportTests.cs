@@ -89,6 +89,13 @@ public class RetrievalReportTests(ITestOutputHelper output)
 
     // ---------- Opt-in: real Azure OpenAI ----------
 
+    private const string NowLabel = "as the API retrieves now";
+    private const string PrefixOnlyLabel = "previous rule: prefixed only";
+    private const string AloneLabel = "latest question only";
+
+    /// <summary>The row that is what the API really does; the others are for comparison.</summary>
+    private static bool IsPrimary(Outcome o) => o.Label is "" or NowLabel;
+
     private sealed record Found(string Id, int Rank, float Score, string How);
 
     private sealed record Outcome(
@@ -113,32 +120,41 @@ public class RetrievalReportTests(ITestOutputHelper output)
             .AsIEmbeddingGenerator();
         var service = new ChatService(store, embedder, null!);
 
-        // What to embed: every evaluation question, every probe, and for the follow-ups both the query the API builds
-        // (prefixed with the previous user message when the question is short) and the latest question alone.
-        var jobs = new List<(string Kind, string Label, string Question, string Query, string[] Expect)>();
+        // What to embed: every evaluation question and probe. A follow-up or topic-switch probe is measured three ways:
+        // exactly as the API retrieves it now (the standalone and prefixed searches merged), with the previous rule
+        // (prefixed only), and with the latest question alone. A job is a list of queries: one search each, merged by
+        // ChatService.SelectHits when there are two, which is what RetrieveAsync does.
+        var jobs = new List<(string Kind, string Label, string Question, string[] Queries, string[] Expect)>();
         foreach (var c in LoadCasesForReport())
-            jobs.Add(("question", "", c.Question, c.Question, c.Expect));
+            jobs.Add(("question", "", c.Question, [c.Question], c.Expect));
         foreach (var p in LoadProbes())
         {
             if (p.Previous is null)
             {
-                jobs.Add((p.Kind, "", p.Question, p.Question, p.Expect ?? []));
+                jobs.Add((p.Kind, "", p.Question, [p.Question], p.Expect ?? []));
                 continue;
             }
             var turns = new[] { new ChatTurn("user", p.Previous), new ChatTurn("assistant", "(answer)"), new ChatTurn("user", p.Question) };
-            jobs.Add((p.Kind, "as the API builds it", p.Question, ChatService.BuildQuery(turns), p.Expect ?? []));
-            jobs.Add((p.Kind, "latest question only", p.Question, p.Question, p.Expect ?? []));
+            jobs.Add((p.Kind, NowLabel, p.Question, [.. ChatService.BuildQueries(turns)], p.Expect ?? []));
+            jobs.Add((p.Kind, PrefixOnlyLabel, p.Question, [ChatService.BuildQuery(turns)], p.Expect ?? []));
+            jobs.Add((p.Kind, AloneLabel, p.Question, [p.Question], p.Expect ?? []));
         }
 
-        var vectors = new List<ReadOnlyMemory<float>>();
-        foreach (var batch in jobs.Select(j => j.Query).Chunk(64))
-            vectors.AddRange((await embedder.GenerateAsync(batch)).Select(e => e.Vector));
+        // One request per batch; identical texts are embedded once.
+        var texts = jobs.SelectMany(j => j.Queries).Distinct(StringComparer.Ordinal).ToList();
+        var vectorOf = new Dictionary<string, ReadOnlyMemory<float>>(StringComparer.Ordinal);
+        foreach (var batch in texts.Chunk(64))
+        {
+            var embedded = await embedder.GenerateAsync(batch);
+            for (var i = 0; i < batch.Length; i++) vectorOf[batch[i]] = embedded[i].Vector;
+        }
 
         var outcomes = new List<Outcome>();
-        for (var i = 0; i < jobs.Count; i++)
+        foreach (var (kind, label, question, queries, expect) in jobs)
         {
-            var (kind, label, question, query, expect) = jobs[i];
-            var ranking = store.Search(vectors[i], store.Count).ToList(); // every chunk, best first
+            var searches = queries.Select(q => store.Search(vectorOf[q], store.Count)).ToList(); // every chunk, best first
+            var ranking = (searches.Count == 1 ? searches[0] : ChatService.SelectHits(searches, store.Count)).ToList();
+            var query = string.Join("  ||  ", queries.Select(q => q.ReplaceLineEndings(" / ")));
             var hits = ranking.Take(ChatService.TopK).Select(h => h.Chunk).ToList();
             var context = service.Expand(hits).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
 
@@ -202,7 +218,7 @@ public class RetrievalReportTests(ITestOutputHelper output)
             var rows = outcomes.Where(pick).ToList();
             sb.AppendLine(ci, $"=== {title}: {rows.Count} queries ===");
             foreach (var o in rows) WriteOutcome(sb, o);
-            WriteSummary(sb, rows);
+            WriteSummary(sb, [.. rows.Where(IsPrimary)]); // the comparison rows would count the same probe three times
             sb.AppendLine();
         }
 
@@ -241,20 +257,26 @@ public class RetrievalReportTests(ITestOutputHelper output)
                 sb.AppendLine(ci, $"  NOT A DIRECT HIT: \"{o.Question}\" -> {e.Id} is rank {e.Rank} ({F(e.Score)}), {e.How}");
     }
 
-    /// <summary>For each follow-up: did the previous-question prefix help or hurt compared with the question alone?</summary>
+    /// <summary>
+    /// For each short question that has a previous one: where the expected chunk lands with what the API does now,
+    /// with the previous rule (prefixed only) and with the question alone. "Rank" is the position in the context
+    /// ordering; up to TopK means a direct hit. The verdict compares the current behavior with the previous rule.
+    /// </summary>
     private static void WriteFollowUpComparison(StringBuilder sb, List<Outcome> outcomes)
     {
         var ci = CultureInfo.InvariantCulture;
-        sb.AppendLine("=== Follow-up rule: prefixing a short question (under 6 words) with the previous user message ===");
+        sb.AppendLine(ci, $"=== Short questions with a previous one: now vs the previous rule (prefixed only) vs alone; direct hit = rank {ChatService.TopK} or better ===");
         foreach (var pair in outcomes.Where(o => o.Label.Length > 0).GroupBy(o => (o.Kind, o.Question)))
         {
-            var withPrefix = pair.First(o => o.Label == "as the API builds it");
-            var alone = pair.First(o => o.Label == "latest question only");
-            foreach (var e in withPrefix.Expected)
+            var now = pair.First(o => o.Label == NowLabel);
+            var before = pair.First(o => o.Label == PrefixOnlyLabel);
+            var alone = pair.First(o => o.Label == AloneLabel);
+            foreach (var e in now.Expected)
             {
-                var other = alone.Expected.First(x => x.Id == e.Id);
-                var verdict = e.Rank < other.Rank ? "prefix helps" : e.Rank > other.Rank ? "PREFIX HURTS" : "same rank";
-                sb.AppendLine(ci, $"  [{pair.Key.Kind}] \"{pair.Key.Question}\" -> {e.Id}: rank {e.Rank} with prefix, {other.Rank} alone ({verdict})");
+                var b = before.Expected.First(x => x.Id == e.Id);
+                var a = alone.Expected.First(x => x.Id == e.Id);
+                var verdict = e.Rank < b.Rank ? "better than before" : e.Rank > b.Rank ? "WORSE THAN BEFORE" : "same as before";
+                sb.AppendLine(ci, $"  [{pair.Key.Kind}] \"{pair.Key.Question}\" -> {e.Id}: now rank {e.Rank} ({e.How}), previous rule {b.Rank}, alone {a.Rank} ({verdict})");
             }
         }
         sb.AppendLine();
@@ -288,7 +310,7 @@ public class RetrievalReportTests(ITestOutputHelper output)
     private static void WriteHubs(StringBuilder sb, List<Outcome> outcomes)
     {
         var ci = CultureInfo.InvariantCulture;
-        var primary = outcomes.Where(o => o.Label != "latest question only").ToList();
+        var primary = outcomes.Where(IsPrimary).ToList();
         sb.AppendLine(ci, $"=== Chunks most often in the top {ChatService.TopK} (over {primary.Count} queries) ===");
         var counts = primary
             .SelectMany(o => o.Top.Take(ChatService.TopK).Select(t => t.Id))

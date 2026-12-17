@@ -290,7 +290,7 @@ public class RetrieveAndStreamTests
     }
 
     [Fact]
-    public async Task Retrieve_ShortFollowUpIsEmbeddedTogetherWithThePreviousQuestion()
+    public async Task Retrieve_ShortQuestionIsEmbeddedAloneAndWithThePreviousQuestion_InOneRequest()
     {
         using var index = new TempIndex(2, TempIndex.Fan(4));
         var embedder = new FakeEmbedder([1f, 0f]);
@@ -298,7 +298,8 @@ public class RetrieveAndStreamTests
 
         await service.RetrieveAsync([U("What did he build at Acme?"), A("A platform."), U("and the Rust part?")], CancellationToken.None);
 
-        Assert.Equal("What did he build at Acme?\nand the Rust part?", Assert.Single(Assert.Single(embedder.Calls)));
+        // One call with both texts: the second search costs no extra round trip.
+        Assert.Equal(["and the Rust part?", "What did he build at Acme?\nand the Rust part?"], Assert.Single(embedder.Calls));
     }
 
     [Fact]
@@ -495,4 +496,193 @@ public class RetrieveAndStreamTests
         Assert.Equal(cts.Token, chat.Token);
     }
 
+}
+
+/// <summary>
+/// A short question is searched twice, alone and with the previous user message, and the results are merged. Measured
+/// with the real embeddings: "Where is he based?" after an unrelated question was rank 1 alone but rank 16 prefixed,
+/// while "and the team?" was rank 1 prefixed and rank 10 alone. See "Retrieval report" in AGENTS.md.
+/// </summary>
+public class QueryStrategyTests
+{
+    private static ChatTurn U(string text) => new("user", text);
+    private static ChatTurn A(string text) => new("assistant", text);
+
+    private static (IndexedChunk Chunk, float Score) H(string id, float score) => (TempIndex.Chunk(id, [1f, 0f]), score);
+
+    private static (IndexedChunk Chunk, float Score)[] S(params (IndexedChunk Chunk, float Score)[] hits) => hits;
+
+    private static string[] Ids(IReadOnlyList<(IndexedChunk Chunk, float Score)> hits) => [.. hits.Select(h => h.Chunk.Id)];
+
+    // ---------- Which texts are embedded ----------
+
+    [Fact]
+    public void BuildQueries_ShortQuestionWithAPreviousOne_GivesBothVersions_AloneFirst()
+    {
+        var queries = ChatService.BuildQueries([U("What did he build at Acme?"), A("A platform."), U("and the Rust part?")]);
+
+        Assert.Equal(["and the Rust part?", "What did he build at Acme?\nand the Rust part?"], queries);
+    }
+
+    [Theory]
+    [InlineData("tell me about the Rust project")]  // 6 words: stands on its own
+    [InlineData("a longer question that needs no help at all")]
+    public void BuildQueries_LongQuestion_GivesOnlyTheQuestion(string question)
+    {
+        Assert.Equal([question], ChatService.BuildQueries([U("previous question"), A("answer"), U(question)]));
+    }
+
+    [Fact]
+    public void BuildQueries_ShortQuestionWithNothingBeforeIt_GivesOnlyTheQuestion()
+    {
+        Assert.Equal(["hi"], ChatService.BuildQueries([U("hi")]));
+        Assert.Equal(["ok"], ChatService.BuildQueries([A("Hello, I am the assistant"), U("ok")]));
+    }
+
+    // ---------- How two searches are merged ----------
+
+    [Fact]
+    public void SelectHits_OneSearch_IsReturnedAsIs()
+    {
+        var hits = ChatService.SelectHits([S(H("a", .9f), H("b", .8f), H("c", .7f))], top: 2);
+
+        Assert.Equal(["a", "b"], Ids(hits));
+    }
+
+    [Fact]
+    public void SelectHits_ConfidentStandaloneHitsGoFirst_ThenThePrefixedHitsFillTheRest()
+    {
+        var alone = S(H("a", .60f), H("b", .45f), H("c", .20f));
+        var prefixed = S(H("x", .90f), H("y", .80f), H("a", .70f), H("z", .60f));
+
+        var hits = ChatService.SelectHits([alone, prefixed], top: 4);
+
+        Assert.Equal(["a", "b", "x", "y"], Ids(hits)); // c is weak, a is not repeated
+    }
+
+    [Fact]
+    public void SelectHits_WhenNoStandaloneHitIsConfident_BehavesLikeThePrefixedSearchAlone()
+    {
+        // "and the team?" scored 0.29 alone: its standalone hits are junk and must not take a slot.
+        var alone = S(H("junk1", .29f), H("junk2", .25f));
+        var prefixed = S(H("x", .50f), H("y", .45f), H("z", .40f), H("w", .35f));
+
+        var hits = ChatService.SelectHits([alone, prefixed], top: 4);
+
+        Assert.Equal(["x", "y", "z", "w"], Ids(hits));
+    }
+
+    [Fact]
+    public void SelectHits_ThresholdIsInclusive()
+    {
+        var atLine = ChatService.StandaloneMinScore;
+        var belowLine = MathF.BitDecrement(atLine);
+
+        var hits = ChatService.SelectHits([S(H("at", atLine), H("below", belowLine)), S(H("x", .9f))], top: 4);
+
+        Assert.Equal(["at", "x"], Ids(hits));
+    }
+
+    [Fact]
+    public void SelectHits_AChunkInBothSearchesIsKeptOnce_WithItsStandaloneScore()
+    {
+        var hits = ChatService.SelectHits([S(H("a", .50f)), S(H("a", .90f), H("x", .80f))], top: 4);
+
+        Assert.Equal(["a", "x"], Ids(hits));
+        Assert.Equal(.50f, hits[0].Score);
+    }
+
+    [Fact]
+    public void SelectHits_NeverReturnsMoreThanTop_EvenWhenAllStandaloneHitsAreConfident()
+    {
+        var alone = S(H("a", .9f), H("b", .8f), H("c", .7f), H("d", .6f), H("e", .5f));
+
+        var hits = ChatService.SelectHits([alone, S(H("x", .9f))], top: 4);
+
+        Assert.Equal(["a", "b", "c", "d"], Ids(hits));
+    }
+
+    [Fact]
+    public void SelectHits_ReturnsWhatThereIs_WhenThereAreFewerThanTop()
+    {
+        var hits = ChatService.SelectHits([S(H("a", .9f)), S(H("a", .8f))], top: 4);
+
+        Assert.Equal(["a"], Ids(hits));
+    }
+
+    // ---------- The whole retrieval, with different vectors for the two texts ----------
+
+    /// <summary>The prefixed text is the only one with a line break, which tells the two apart.</summary>
+    private static ScriptedEmbedder Script(float[] alone, float[] prefixed, int? returnCount = null) =>
+        new(text => text.Contains('\n', StringComparison.Ordinal) ? prefixed : alone, returnCount);
+
+    // The fan's chunk c_i has the unit vector at angle 0.1 * i radians. A query along [1,0] ranks c0..c3 first with
+    // cosines 1.0 to 0.955, a query along [0,1] ranks c7, c6, c5 first with 0.64, 0.56, 0.48 (c4 is 0.39), and a query
+    // along [-1,0] scores below zero against all of them.
+
+    [Fact]
+    public async Task Retrieve_ANewQuestionThatStandsOnItsOwn_KeepsItsAnswer_AfterAnUnrelatedQuestion()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(8));
+        // "Where is he based?" alone matches c0..c3; with the Rust question in front it drifts to c7..c4.
+        var service = new ChatService(index.Store, Script(alone: [1f, 0f], prefixed: [0f, 1f]), null!);
+
+        var result = await service.RetrieveAsync(
+            [U("Tell me about his Rust experience"), A("He migrated a job."), U("Where is he based?")], CancellationToken.None);
+
+        Assert.Equal(["c0", "c1", "c2", "c3"], result.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Retrieve_AFollowUpWhoseStandaloneHitsAreWeak_UsesThePreviousQuestion()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(8));
+        // "and the team?" alone matches nothing well; with the Singapore question in front it matches c0..c3.
+        var embedder = Script(alone: [-1f, 0f], prefixed: [1f, 0f]);
+        var service = new ChatService(index.Store, embedder, null!);
+
+        var result = await service.RetrieveAsync(
+            [U("What did he do in Singapore?"), A("He managed a team."), U("and the team?")], CancellationToken.None);
+
+        Assert.Equal(["c0", "c1", "c2", "c3"], result.Select(c => c.Id));
+        Assert.Single(embedder.Calls);
+    }
+
+    [Fact]
+    public async Task Retrieve_ConfidentStandaloneHitsComeFirst_ThenThePrefixedOnes()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(8));
+        var service = new ChatService(index.Store, Script(alone: [0f, 1f], prefixed: [1f, 0f]), null!);
+
+        var result = await service.RetrieveAsync([U("previous question"), A("answer"), U("short one")], CancellationToken.None);
+
+        // c7, c6, c5 clear the line alone (0.64, 0.56, 0.48; c4 at 0.39 does not), then the best prefixed hit fills the last slot.
+        Assert.Equal(["c7", "c6", "c5", "c0"], result.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Retrieve_ALongQuestion_IsSearchedOnce_ExactlyAsBefore()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(8));
+        var embedder = Script(alone: [1f, 0f], prefixed: [0f, 1f]);
+        var service = new ChatService(index.Store, embedder, null!);
+
+        var result = await service.RetrieveAsync(
+            [U("an earlier question"), A("answer"), U("a long enough question about everything")], CancellationToken.None);
+
+        Assert.Equal([["a long enough question about everything"]], embedder.Calls);
+        Assert.Equal(["c0", "c1", "c2", "c3"], result.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task Retrieve_WhenAzureReturnsFewerEmbeddingsThanAsked_Fails_InsteadOfSearchingWithTheWrongOne()
+    {
+        using var index = new TempIndex(2, TempIndex.Fan(8));
+        var service = new ChatService(index.Store, Script([1f, 0f], [0f, 1f], returnCount: 1), null!);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.RetrieveAsync([U("previous question"), A("answer"), U("short one")], CancellationToken.None));
+
+        Assert.Contains("2 embedding(s) but got 1", failure.Message, StringComparison.Ordinal);
+    }
 }

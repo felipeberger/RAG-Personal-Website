@@ -146,7 +146,7 @@ public class ApiHttpTests
     }
 
     [Fact]
-    public async Task Chat_ShortFollowUp_IsEmbeddedTogetherWithThePreviousQuestion()
+    public async Task Chat_ShortFollowUp_IsEmbeddedAloneAndWithThePreviousQuestion()
     {
         using var index = NewIndex();
         var embedder = new FakeEmbedder([1f, 0f]);
@@ -163,7 +163,7 @@ public class ApiHttpTests
 
         await (await api.CreateClient().PostAsJsonAsync("/api/chat", request)).Content.ReadAsStringAsync();
 
-        Assert.Equal(["What did he build at Acme?\nand the Rust part?"], Assert.Single(embedder.Calls));
+        Assert.Equal(["and the Rust part?", "What did he build at Acme?\nand the Rust part?"], Assert.Single(embedder.Calls));
     }
 
     [Fact]

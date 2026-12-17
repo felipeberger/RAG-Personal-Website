@@ -83,9 +83,14 @@ internal sealed class ChatService(
     /// </summary>
     public async Task<IReadOnlyList<IndexedChunk>> RetrieveAsync(IReadOnlyList<ChatTurn> turns, CancellationToken ct)
     {
-        var query = BuildQuery(turns);
-        var embeddings = await embedder.GenerateAsync([query], cancellationToken: ct);
-        var hits = store.Search(embeddings[0].Vector, TopK);
+        // One request carries every query: a short question is searched twice (alone and with the previous
+        // question), which costs no extra round trip.
+        var queries = BuildQueries(turns);
+        var embeddings = await embedder.GenerateAsync(queries, cancellationToken: ct);
+        if (embeddings.Count != queries.Count)
+            throw new InvalidOperationException($"Asked for {queries.Count} embedding(s) but got {embeddings.Count}.");
+
+        var hits = SelectHits([.. embeddings.Select(e => store.Search(e.Vector, TopK))], TopK);
         LogRetrieval(turns, hits);
         return PinContact(Expand([.. hits.Select(h => h.Chunk)]));
     }
@@ -126,6 +131,44 @@ internal sealed class ChatService(
 
         var previous = turns.Take(turns.Count - 1).LastOrDefault(t => t.Role == "user");
         return previous is null ? last : $"{previous.Content}\n{last}";
+    }
+
+    /// <summary>
+    /// The texts to embed: the latest question alone, plus, for a short question that has a previous user message, the
+    /// same question prefixed with it (<see cref="BuildQuery"/>). The two are different questions to answer: "and the
+    /// team?" only makes sense with the previous message, but "Where is he based?" asked after an unrelated question
+    /// is a new topic, and prefixing it buries the answer (measured: rank 1 alone, rank 16 prefixed).
+    /// </summary>
+    internal static IReadOnlyList<string> BuildQueries(IReadOnlyList<ChatTurn> turns)
+    {
+        var last = turns[^1].Content;
+        var withPrevious = BuildQuery(turns);
+        return withPrevious == last ? [last] : [last, withPrevious];
+    }
+
+    /// <summary>
+    /// A hit from the question ALONE is trusted only at or above this cosine score. Measured on text-embedding-3-small
+    /// (2026-12-17): complete short questions score 0.47 to 0.62 against their answer chunk, while follow-ups that only
+    /// make sense with the previous message score 0.21 to 0.35 ("and the team?" 0.29, "any examples?" 0.21). Below
+    /// the line the standalone hits are junk and would take slots from the prefixed search. It depends on the embedding
+    /// model: re-run the retrieval report (RETRIEVAL_REPORT=1) after changing the deployment, chunks or this value.
+    /// </summary>
+    internal const float StandaloneMinScore = 0.40f;
+
+    /// <summary>
+    /// Combines the searches of <see cref="BuildQueries"/>. With one search that is the answer. With two (alone, then
+    /// prefixed) the confident standalone hits go first, then the prefixed hits fill the remaining slots; each chunk
+    /// appears once, and at most <paramref name="top"/> are kept. A follow-up whose standalone hits are all weak
+    /// therefore behaves exactly as before; a new question that stands on its own keeps its answer in the context.
+    /// </summary>
+    internal static IReadOnlyList<(IndexedChunk Chunk, float Score)> SelectHits(
+        IReadOnlyList<IReadOnlyList<(IndexedChunk Chunk, float Score)>> searches, int top)
+    {
+        if (searches.Count == 1) return [.. searches[0].Take(top)];
+
+        var standalone = searches[0].Where(h => h.Score >= StandaloneMinScore);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return [.. standalone.Concat(searches[1]).Where(h => seen.Add(h.Chunk.Id)).Take(top)];
     }
 
     internal IReadOnlyList<IndexedChunk> Expand(IReadOnlyList<IndexedChunk> hits)
