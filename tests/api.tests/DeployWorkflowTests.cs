@@ -189,12 +189,16 @@ public class DeployWorkflowTests
     }
 
     [Fact]
-    public void Deploy_ChecksOutExactlyTheCommitTheGatePicked_WithoutKeepingCredentials()
+    public void Deploy_BuildsExactlyTheCommitTheGateApproved_WithoutAnInputControlledCheckoutRef()
     {
+        // The checkout takes no `ref` (CodeQL treats a ref coming from a job output as untrusted in a manually
+        // dispatched workflow), so every job proves it got the approved commit instead.
+        Assert.DoesNotMatch(@"(?m)^\s+ref:", Deploy());
         foreach (var (id, text) in Jobs(Deploy()).Where(j => j.Key != "gate"))
         {
-            Assert.Contains("ref: ${{ needs.gate.outputs.sha }}", text, StringComparison.Ordinal);
             Assert.Contains("persist-credentials: false", text, StringComparison.Ordinal);
+            Assert.Contains("APPROVED_SHA: ${{ needs.gate.outputs.sha }}", text, StringComparison.Ordinal);
+            Assert.Contains("""[ "$(git rev-parse HEAD)" != "$APPROVED_SHA" ]""", text, StringComparison.Ordinal);
             Assert.True(id is "build-api" or "build-web" or "deploy");
         }
     }

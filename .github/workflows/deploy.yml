@@ -123,8 +123,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+
+      # The default checkout is the commit a manual run was started from, or the tip of main for the run that follows
+      # CI. The gate approved exactly one commit: stop if this is not it (main may have moved since).
+      - name: Check this is the commit the gate approved
+        env:
+          APPROVED_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$APPROVED_SHA" ]; then
+            echo "::error::Checked out $(git rev-parse HEAD) but the gate approved $APPROVED_SHA; the newer commit's own run deploys it."
+            exit 1
+          fi
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -166,8 +177,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+
+      # The default checkout is the commit a manual run was started from, or the tip of main for the run that follows
+      # CI. The gate approved exactly one commit: stop if this is not it (main may have moved since).
+      - name: Check this is the commit the gate approved
+        env:
+          APPROVED_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$APPROVED_SHA" ]; then
+            echo "::error::Checked out $(git rev-parse HEAD) but the gate approved $APPROVED_SHA; the newer commit's own run deploys it."
+            exit 1
+          fi
 
       # No package cache here on purpose: this job builds a commit chosen by a manual run, and a build that can write
       # to a cache the default branch also reads is a cache-poisoning route. `npm ci` costs a few seconds more.
@@ -233,8 +255,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
+
+      # The default checkout is the commit a manual run was started from, or the tip of main for the run that follows
+      # CI. The gate approved exactly one commit: stop if this is not it (main may have moved since).
+      - name: Check this is the commit the gate approved
+        env:
+          APPROVED_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$APPROVED_SHA" ]; then
+            echo "::error::Checked out $(git rev-parse HEAD) but the gate approved $APPROVED_SHA; the newer commit's own run deploys it."
+            exit 1
+          fi
 
       - name: Download API package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
