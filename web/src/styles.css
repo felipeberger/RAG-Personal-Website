@@ -222,13 +222,15 @@ a {
 .composer {
   position: relative;
   padding: 0.9rem 3.5rem 0.9rem 1.1rem;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--muted); /* 3:1 or more against the page and the fill: tested in styles.test.ts */
   border-radius: 1.25rem;
   background: var(--surface);
 }
 
+/* The text box has no outline of its own, so the whole composer shows the focus ring. */
 .composer:focus-within {
-  border-color: var(--muted);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .composer textarea {
@@ -401,26 +403,55 @@ a {
   color: var(--ink);
 }
 
-/* CV section reveal animation */
-.cv-section {
-  opacity: 0;
-  transform: translateY(12px);
-  transition: opacity 0.35s ease, transform 0.35s ease;
-  will-change: opacity, transform;
-}
-
-.cv-section.visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-/* Reduced motion: instant reveal */
+/* Reduced motion: no transitions or animations at all */
 @media (prefers-reduced-motion: reduce) {
-  .cv-section {
-    opacity: 1;
-    transform: none;
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
+}
+
+.cv-status {
+  margin: 0.5rem 0 0;
+  color: var(--error);
+  font-size: 1rem;
+}
+
+/* The always-visible AI notice under the composer. */
+.notice {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Marks answers streamed from the AI model (not the page's own replies). */
+.ai-badge {
+  display: inline-block;
+  margin-right: 0.5rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  vertical-align: 0.1em;
 }
 
 /* Auto-linked emails/URLs in messages */
