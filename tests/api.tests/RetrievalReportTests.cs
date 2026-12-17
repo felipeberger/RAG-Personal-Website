@@ -100,7 +100,8 @@ public class RetrievalReportTests(ITestOutputHelper output)
 
     private sealed record Outcome(
         string Kind, string Label, string Question, string Query,
-        IReadOnlyList<(string Id, float Score)> Top, IReadOnlyList<Found> Expected)
+        IReadOnlyList<(string Id, float Score)> Top, IReadOnlyList<Found> Expected,
+        int CutLinks, string? Evicted)
     {
         public float Top1 => Top[0].Score;
         public bool AllHit => Expected.All(e => e.How is "hit" or "pinned");
@@ -156,7 +157,17 @@ public class RetrievalReportTests(ITestOutputHelper output)
             var ranking = (searches.Count == 1 ? searches[0] : ChatService.SelectHits(searches, store.Count)).ToList();
             var query = string.Join("  ||  ", queries.Select(q => q.ReplaceLineEndings(" / ")));
             var hits = ranking.Take(ChatService.TopK).Select(h => h.Chunk).ToList();
-            var context = service.Expand(hits).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+
+            // The context exactly as RetrieveAsync builds it: the linked chunks, then the contact pin, which can evict
+            // the last linked chunk when the 8-chunk cap is reached. "link" below therefore means "really in the context".
+            var expanded = service.Expand(hits);
+            var pinned = service.PinContact(expanded);
+            var context = pinned.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            var wantedLinks = hits.Take(ChatService.ExpandFromTop)
+                .SelectMany(store.Related).Select(c => c.Id)
+                .Where(id => hits.All(h => h.Id != id)).Distinct(StringComparer.Ordinal).Count();
+            var cutLinks = Math.Max(0, wantedLinks - (expanded.Count - hits.Count));
+            var evicted = expanded.Select(c => c.Id).Except(context, StringComparer.Ordinal).FirstOrDefault();
 
             var found = expect.Select(id =>
             {
@@ -169,7 +180,7 @@ public class RetrievalReportTests(ITestOutputHelper output)
             }).ToList();
 
             outcomes.Add(new Outcome(kind, label, question, query,
-                [.. ranking.Take(ChatService.TopK + 1).Select(r => (r.Chunk.Id, r.Score))], found));
+                [.. ranking.Take(ChatService.TopK + 1).Select(r => (r.Chunk.Id, r.Score))], found, cutLinks, evicted));
         }
 
         var report = BuildReport(outcomes, store.Count);
@@ -225,7 +236,27 @@ public class RetrievalReportTests(ITestOutputHelper output)
         WriteFollowUpComparison(sb, outcomes);
         WriteThresholdAnalysis(sb, outcomes, IsOffTopicLike);
         WriteHubs(sb, outcomes);
+        WriteContextCap(sb, outcomes);
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// How tight the context is: the cap of <see cref="ChatService.MaxContextChunks"/> chunks can cut linked chunks, and
+    /// the contact pin can evict the last one. Both are invisible in the per-query lines; what matters is whether an
+    /// EXPECTED chunk ever falls out that way. The totals make two runs easy to compare.
+    /// </summary>
+    private static void WriteContextCap(StringBuilder sb, List<Outcome> outcomes)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var primary = outcomes.Where(IsPrimary).ToList();
+        var expected = primary.SelectMany(o => o.Expected).ToList();
+        sb.AppendLine();
+        sb.AppendLine(ci, $"=== Context cap ({ChatService.MaxContextChunks} chunks) and totals over {primary.Count} queries ===");
+        sb.AppendLine(ci, $"  queries where linked chunks were cut by the cap: {primary.Count(o => o.CutLinks > 0)}");
+        sb.AppendLine(ci, $"  queries where the contact pin evicted a chunk:   {primary.Count(o => o.Evicted is not null)}");
+        foreach (var o in primary.Where(o => o.Evicted is not null && o.Expected.Any(e => e.Id == o.Evicted)))
+            sb.AppendLine(ci, $"  EXPECTED CHUNK EVICTED: \"{o.Question}\" lost {o.Evicted}");
+        sb.AppendLine(ci, $"  expected chunks in all: {expected.Count(e => e.How == "hit")} hit, {expected.Count(e => e.How == "link")} link-only, {expected.Count(e => e.How == "pinned")} pinned, {expected.Count(e => e.How == "MISS")} MISS");
     }
 
     private static void WriteOutcome(StringBuilder sb, Outcome o)

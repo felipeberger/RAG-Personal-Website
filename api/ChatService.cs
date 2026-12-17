@@ -57,8 +57,8 @@ internal sealed class ChatService(
     private static readonly JsonSerializerOptions LogJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     internal const int TopK = 4;             // vector hits (internal: the retrieval report in tests reads the real value)
-    private const int ExpandFromTop = 2;     // follow `related` links for this many top hits
-    private const int MaxContextChunks = 8;  // hard cap on chunks sent to the model
+    internal const int ExpandFromTop = 2;    // follow `related` links for this many top hits (internal: the report reads it)
+    internal const int MaxContextChunks = 8; // hard cap on chunks sent to the model (internal: the report reads it)
     private const int MaxHistory = 8;        // most recent turns sent to the model
     private const int MaxOutputTokens = 800; // the prompt asks for short answers, so this is a safety margin
 
@@ -189,7 +189,7 @@ internal sealed class ChatService(
     /// chunk, which is a linked one (the four search hits always come first). A no-op when the index has
     /// no such chunk.
     /// </summary>
-    private IReadOnlyList<IndexedChunk> PinContact(IReadOnlyList<IndexedChunk> context)
+    internal IReadOnlyList<IndexedChunk> PinContact(IReadOnlyList<IndexedChunk> context)
     {
         if (context.Any(c => c.Id == ContactChunkId)) return context;
         if (store.Find(ContactChunkId) is not { } contact) return context;
