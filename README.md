@@ -1,5 +1,7 @@
 # RAG-ingest
 
+[![CI](https://github.com/felipeberger/RAG-Personal-Website/actions/workflows/ci.yml/badge.svg)](https://github.com/felipeberger/RAG-Personal-Website/actions/workflows/ci.yml)
+
 A small RAG stack for a personal site. The chunk files in `data/` are embedded with Azure OpenAI into `data/index.json` by the ingest tool (`tools/ingest/`). The API (`api/`) loads that index to answer visitor questions, and the web app (`web/`) is the chat UI.
 
 This README only gets you running. **[`AGENTS.md`](AGENTS.md) is the source of truth** for behavior and contracts: validation rules, how re-embedding is decided (the hash), exit codes, the `index.json` format, the API/ingest contract, CI and the test layout.
