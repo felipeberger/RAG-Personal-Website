@@ -99,6 +99,7 @@ GitHub Actions workflow at `.github/workflows/ci.yml` (no Azure credentials are 
 - `web`: a matrix of the Node version pinned in `web/.nvmrc` and Node 22 (both are allowed by `engines`; `fail-fast` is off), `npm ci`, `npm test`, then `npm run build` (type-checks the app and the tests, then builds).
 - `validate-ingest`: runs in parallel; `--dry-run` validates the chunk files, then `--check` fails if `data/index.json` no longer matches them (edited, added or removed chunks, changed tags/related/org/period/source/file, or unusable vectors). The fix is to run ingest and commit the regenerated index. CI runs `--check` with no endpoint or deployment configured, on purpose: it therefore does not verify the deployment name or the stored hashes. The deployment match is covered by `IndexContractTests.CommittedIndex_DeploymentMatchesTheApiDefaultConfiguration` (against `api/appsettings.json`, the single place the name lives). Locally, with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` set, `--check` also reports hashes that do not match them (for example after changing the endpoint).
 - Runs on push/PR to main, uses .NET 10 on ubuntu-24.04
+- Repository rulesets (GitHub settings, not in the repo). "Protection" applies to every branch (no delete, no force push, linear history, `creation`/`update` limited to the admin bypass). "Main requires CI" applies to the default branch only: changes arrive through a pull request (0 approvals) and `build-and-test`, `validate-ingest`, `web (pinned in .nvmrc)` and `web (node 22)` must pass; admins can bypass it only through a pull request. These four names are the job names in `ci.yml`: renaming a job (or changing the Node pin's label) makes the check unsatisfiable, so update the ruleset in the same change. CodeQL is shown on the PR but deliberately not required. Required checks must not be put on a rule that covers feature branches: a branch could never be pushed before CI has run.
 
 ## How it behaves (keep these properties)
 
@@ -162,7 +163,7 @@ The intended pipeline is Bicep and `azd`, deployed from GitHub Actions through O
 
 **Visitor-facing basics (done in code).** `web/index.html` has the favicon (`web/public/favicon.svg`, an "FB" monogram in the page colours; there is no PNG or `apple-touch-icon` yet), Open Graph tags without an image (`twitter:card` is `summary`; add `og:image` and switch to `summary_large_image` when a preview image exists), `web/public/robots.txt` (allow all) and a `<noscript>` page with the contact links. The chat page has a closed-by-default privacy panel (`PrivacyNotice`), and the CV PDF sets its title, author, subject and language `en-AU` while keeping the built-in Helvetica on purpose (using the site's font would mean embedding a font file in the PDF).
 
-Still to decide (not yet agreed): the deploy workflow with OIDC, health and smoke checks after a deploy, and making CI a required check in the repository ruleset once `validate-ingest` is green.
+Still to decide (not yet agreed): the deploy workflow with OIDC, and health and smoke checks after a deploy.
 
 ## Conventions
 
