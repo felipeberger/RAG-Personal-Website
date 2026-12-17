@@ -7,11 +7,35 @@
     <meta name="theme-color" content="#161618" />
     <meta name="color-scheme" content="dark" />
     <title>Felipe Berger</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Link previews. og:url and the canonical link depend on the public address, so `vite build` adds them from
+         VITE_SITE_URL (see vite.config.ts); there is no preview image yet, hence the plain "summary" card. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Felipe Berger" />
+    <meta property="og:title" content="Felipe Berger, product engineer" />
+    <meta property="og:description" content="Felipe Berger, product engineer. Ask about his work, projects and skills." />
+    <meta property="og:locale" content="en_AU" />
+    <meta name="twitter:card" content="summary" />
     <!-- Self-hosted font (see src/styles.css). Preloaded so text does not flash in a fallback font. -->
     <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>
+    <!-- Without JavaScript the assistant and the CV page cannot run: keep the contact details reachable. They must
+         match src/cv/cv.ts (index.html.test.ts checks). -->
+    <noscript>
+      <main class="page landing">
+        <header class="hero">
+          <h1>Felipe Berger</h1>
+          <p>
+            Product engineer in Canberra. This page needs JavaScript for its assistant and CV. You can reach Felipe at
+            <a href="mailto:contact@felipeberger.dev">contact@felipeberger.dev</a>, on
+            <a href="https://github.com/felipeberger">GitHub</a> or on
+            <a href="https://linkedin.com/in/felipe-berger">LinkedIn</a>.
+          </p>
+        </header>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

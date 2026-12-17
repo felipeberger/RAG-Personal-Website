@@ -4,31 +4,18 @@
  * generated, not committed, because the policy has to name the API's origin (VITE_API_URL), which is only known at
  * build time. Build tooling only: nothing in the app imports this file.
  */
+import { originOf } from './origin';
 
 export interface StaticWebAppConfig {
   globalHeaders: Record<string, string>;
 }
 
 /**
- * The origin (scheme, host and port, no path) the browser may call, taken from VITE_API_URL. `undefined` or blank
- * means the API is on the site's own origin. Throws for anything that would make a wrong or too wide policy:
- * a value that is not a URL, or plain http (only the local machine may use it, for a local production-like build).
+ * The origin the browser may call, taken from VITE_API_URL. `undefined` or blank means the API is on the site's own
+ * origin. Throws for a value that would make a wrong or too wide policy (see `originOf`).
  */
 export function apiOrigin(apiUrl: string | undefined): string | null {
-  const value = apiUrl?.trim();
-  if (!value) return null;
-
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`VITE_API_URL must be an absolute URL such as https://api.example.com (got "${value}").`);
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
-    throw new Error(`VITE_API_URL must use https (got "${value}"); plain http is only accepted for localhost.`);
-  }
-  return url.origin;
+  return originOf(apiUrl, 'VITE_API_URL');
 }
 
 /**

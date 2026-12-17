@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import CvView from '../cv/CvView';
 import { downloadCvPdf } from '../cv/downloadCv';
 import AiNotice from './AiNotice';
+import PrivacyNotice from './PrivacyNotice';
 import ChatMessage from './ChatMessage';
 import { classifyCvRequest } from './cvRequests';
 import { toApiTurns, type UiMessage } from './history';
@@ -256,6 +257,7 @@ export default function Chat() {
       </form>
 
       <AiNotice onViewCv={() => void send(DEFAULT_PROMPT)} />
+      <PrivacyNotice />
 
       {!started && (
         <ul className="suggestions">

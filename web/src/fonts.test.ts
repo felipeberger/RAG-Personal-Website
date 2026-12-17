@@ -11,7 +11,10 @@ const fontFiles = Object.keys(import.meta.glob('../public/fonts/*.woff2'));
 describe('fonts', () => {
   it('does not load anything from a third-party host in index.html', () => {
     expect(indexHtml).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
-    expect(indexHtml).not.toMatch(/(?:href|src)=["']https?:\/\/(?!localhost)/);
+    // Tags that load something. Plain links (<a href>, such as the GitHub link in <noscript>) only navigate.
+    expect(indexHtml).not.toMatch(
+      /<(?:link|script|img|iframe|source|video|audio|embed|object)\b[^>]*\b(?:href|src)=["']https?:\/\/(?!localhost)/,
+    );
   });
 
   it('does not reference an external URL in the stylesheet', () => {

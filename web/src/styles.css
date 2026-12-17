@@ -428,6 +428,26 @@ a {
   line-height: 1.5;
 }
 
+/* The closed-by-default privacy panel under the AI notice (a native <details>: keyboard and screen reader ready). */
+.privacy {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.privacy summary {
+  width: fit-content;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.privacy p {
+  margin: 0.5rem 0 0;
+}
+
 .link-button {
   padding: 0;
   border: 0;

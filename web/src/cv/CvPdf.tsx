@@ -225,9 +225,20 @@ function EducationSection() {
   );
 }
 
+/**
+ * Document properties of the PDF: shown in a viewer's title bar and used by screen readers and search tools (the
+ * title in place of the file name, the language to pick the voice). The page text is the same as the CV page.
+ */
+export const pdfMetadata = {
+  title: `${cv.name}, CV`,
+  author: cv.name,
+  subject: cv.headline,
+  language: 'en-AU',
+} as const;
+
 export function CvPdfDocument() {
   return (
-    <Document>
+    <Document {...pdfMetadata}>
       <Page size="A4" style={styles.page} wrap={true}>
         {/* Header - keep together on first page */}
         <View style={styles.header} wrap={false}>

@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { siteHeadTags } from './src/hosting/siteMeta';
 import { staticWebAppConfig } from './src/hosting/staticWebAppConfig';
 
 // In dev, /api/* is proxied to the .NET API so the browser sees one origin (no CORS).
@@ -28,8 +29,23 @@ function staticWebAppConfigPlugin(): Plugin {
   };
 }
 
+/** `vite build` adds the canonical link and og:url for the public address in VITE_SITE_URL (nothing when unset). */
+function siteMetaPlugin(): Plugin {
+  let siteUrl: string | undefined;
+  return {
+    name: 'site-meta',
+    apply: 'build',
+    configResolved(config) {
+      siteUrl = config.env.VITE_SITE_URL as string | undefined;
+    },
+    transformIndexHtml() {
+      return siteHeadTags(siteUrl);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), staticWebAppConfigPlugin()],
+  plugins: [react(), staticWebAppConfigPlugin(), siteMetaPlugin()],
   server: {
     port: 5173,
     proxy: {
