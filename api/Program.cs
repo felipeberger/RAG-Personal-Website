@@ -4,9 +4,10 @@ using Azure.AI.OpenAI;
 using Azure.Identity;
 using Microsoft.Extensions.AI;
 
-// Local dev: load the nearest .env (real environment variables win). Must run before the
+// Local dev only: load the nearest .env (real environment variables win). `dotnet run` is Development through
+// Properties/launchSettings.json; production (environment unset) never reads a .env. Must run before the
 // builder so AzureOpenAI__* variables in .env reach the configuration system too.
-DotEnv.LoadNearest();
+if (Startup.ShouldLoadDotEnv(Environment.GetEnvironmentVariable)) DotEnv.LoadNearest();
 
 var builder = WebApplication.CreateBuilder(args);
 
