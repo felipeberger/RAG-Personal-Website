@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cv } from '../cv/cv';
 import { ChatError, streamChat, type ChatTurn } from './streamChat';
 
 // ---------- helpers ----------
@@ -41,6 +42,7 @@ async function run(signal: AbortSignal = new AbortController().signal) {
 }
 
 const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const DONE = event('done', {});
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -93,13 +95,13 @@ describe('events', () => {
   });
 
   it('ignores blocks with no data line', async () => {
-    mockFetch(sseResponse([': comment only\n\n', 'event: delta\n\n', event('delta', 'ok')]));
+    mockFetch(sseResponse([': comment only\n\n', 'event: delta\n\n', event('delta', 'ok'), DONE]));
 
     expect(await run()).toEqual([['delta', 'ok']]);
   });
 
   it('works when the sources handler is not provided', async () => {
-    mockFetch(sseResponse([event('sources', ['a']), event('delta', 'x')]));
+    mockFetch(sseResponse([event('sources', ['a']), event('delta', 'x'), DONE]));
     const deltas: string[] = [];
 
     await streamChat(turns, { onDelta: (t) => deltas.push(t) }, new AbortController().signal);
@@ -109,19 +111,19 @@ describe('events', () => {
 
   it('handles an event split across network chunks, even in the middle of a line', async () => {
     const whole = event('delta', 'Hello there');
-    mockFetch(sseResponse([whole.slice(0, 5), whole.slice(5, 19), whole.slice(19)]));
+    mockFetch(sseResponse([whole.slice(0, 5), whole.slice(5, 19), whole.slice(19), DONE]));
 
     expect(await run()).toEqual([['delta', 'Hello there']]);
   });
 
   it('handles one chunk holding several events', async () => {
-    mockFetch(sseResponse([event('delta', 'a') + event('delta', 'b') + event('delta', 'c')]));
+    mockFetch(sseResponse([event('delta', 'a') + event('delta', 'b') + event('delta', 'c') + DONE]));
 
     expect(await run()).toEqual([['delta', 'a'], ['delta', 'b'], ['delta', 'c']]);
   });
 
   it('handles the blank-line separator arriving in a separate chunk', async () => {
-    mockFetch(sseResponse(['event: delta\ndata: "x"\n', '\n', event('delta', 'y')]));
+    mockFetch(sseResponse(['event: delta\ndata: "x"\n', '\n', event('delta', 'y'), DONE]));
 
     expect(await run()).toEqual([['delta', 'x'], ['delta', 'y']]);
   });
@@ -129,32 +131,26 @@ describe('events', () => {
   it('decodes a multi-byte character split across chunks', async () => {
     const bytes = new TextEncoder().encode(event('delta', 'Café 日本語 🎉'));
     const cut = bytes.indexOf(0xc3) + 1; // between the two bytes of "é"
-    mockFetch(sseResponse([bytes.slice(0, cut), bytes.slice(cut)]));
+    mockFetch(sseResponse([bytes.slice(0, cut), bytes.slice(cut), DONE]));
 
     expect(await run()).toEqual([['delta', 'Café 日本語 🎉']]);
   });
 
   it('keeps newlines inside a text fragment (JSON-encoded) from breaking the framing', async () => {
-    mockFetch(sseResponse([event('delta', 'one\n\ntwo\r\n\r\nthree')]));
+    mockFetch(sseResponse([event('delta', 'one\n\ntwo\r\n\r\nthree'), DONE]));
 
     expect(await run()).toEqual([['delta', 'one\n\ntwo\r\n\r\nthree']]);
   });
 
   it('ignores an incomplete trailing event when the stream ends', async () => {
-    mockFetch(sseResponse([event('delta', 'complete'), 'event: delta\ndata: "cut off']));
+    mockFetch(sseResponse([event('delta', 'complete'), DONE, 'event: delta\ndata: "cut off']));
 
     expect(await run()).toEqual([['delta', 'complete']]);
   });
 
-  it('resolves for an empty stream', async () => {
-    mockFetch(sseResponse([]));
-
-    expect(await run()).toEqual([]);
-  });
-
   it('joins several data lines of one event with a newline before parsing', async () => {
     // Per the SSE format, one event may span several "data:" lines; they are joined with "\n".
-    mockFetch(sseResponse(['event: sources\ndata: [\ndata: "a",\ndata: "b"\ndata: ]\n\n']));
+    mockFetch(sseResponse(['event: sources\ndata: [\ndata: "a",\ndata: "b"\ndata: ]\n\n', DONE]));
 
     expect(await run()).toEqual([['sources', ['a', 'b']]]);
   });
@@ -164,6 +160,75 @@ describe('events', () => {
     mockFetch(sseResponse(['event: sources\ndata: [1\ndata: 2]\n\n']));
 
     await expect(run()).rejects.toBeInstanceOf(SyntaxError);
+  });
+});
+
+// ---------- a stream that stops early ----------
+
+describe('incomplete streams', () => {
+  const CUT_OFF = /cut off/i;
+
+  it('is an error when the stream ends without a done event, after delivering what arrived', async () => {
+    mockFetch(sseResponse([event('sources', ['a']), event('delta', 'Half an ans')]));
+    const received: string[] = [];
+
+    const failure = streamChat(turns, { onDelta: (t) => received.push(t) }, new AbortController().signal);
+
+    await expect(failure).rejects.toBeInstanceOf(ChatError);
+    await expect(failure).rejects.toMatchObject({ message: expect.stringMatching(CUT_OFF), status: undefined });
+    expect(received).toEqual(['Half an ans']);
+  });
+
+  it('is an error for an empty stream', async () => {
+    mockFetch(sseResponse([]));
+
+    await expect(run()).rejects.toMatchObject({ message: expect.stringMatching(CUT_OFF) });
+  });
+
+  it('is an error when the last event is cut in the middle', async () => {
+    mockFetch(sseResponse([event('delta', 'x'), 'event: done\ndata: {']));
+
+    await expect(run()).rejects.toMatchObject({ message: expect.stringMatching(CUT_OFF) });
+  });
+
+  it('is fine when the done event arrives, even as the very last bytes', async () => {
+    mockFetch(sseResponse([event('delta', 'whole'), 'event: done\ndata: {}\n\n']));
+
+    expect(await run()).toEqual([['delta', 'whole']]);
+  });
+
+  it('turns a connection error while reading into the same friendly error', async () => {
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    const broken = new ReadableStream<Uint8Array>({
+      // The first read delivers some text; the connection drops before the next one.
+      pull(controller) {
+        if (pulls++ === 0) controller.enqueue(encoder.encode(event('delta', 'partial')));
+        else controller.error(new TypeError('network error'));
+      },
+    });
+    mockFetch(new Response(broken, { status: 200 }));
+    const received: string[] = [];
+
+    const failure = streamChat(turns, { onDelta: (t) => received.push(t) }, new AbortController().signal);
+
+    await expect(failure).rejects.toBeInstanceOf(ChatError);
+    await expect(failure).rejects.toMatchObject({ message: expect.stringMatching(CUT_OFF) });
+    expect(received).toEqual(['partial']);
+  });
+
+  it('rethrows the original error when the visitor cancelled while reading', async () => {
+    const controller = new AbortController();
+    const abortError = new DOMException('The operation was aborted.', 'AbortError');
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.error(abortError);
+      },
+    });
+    mockFetch(new Response(stream, { status: 200 }));
+    controller.abort();
+
+    await expect(run(controller.signal)).rejects.toBe(abortError);
   });
 });
 
@@ -258,6 +323,35 @@ describe('network failure and cancellation', () => {
     controller.abort();
 
     await expect(run(controller.signal)).rejects.toBe(abortError);
+  });
+});
+
+describe('contact line', () => {
+  // A dead assistant must not be a dead end: these messages point the visitor to the owner.
+  it.each([500, 502, 503, 404])('adds the owner\'s email to the message for HTTP %i', async (status) => {
+    mockFetch(new Response('x', { status }));
+
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining(cv.links.email) });
+  });
+
+  it('adds the email when the API cannot be reached, and when a 200 response has no body', async () => {
+    mockFetch(new TypeError('Failed to fetch'));
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining(cv.links.email) });
+
+    mockFetch(new Response(null, { status: 200 }));
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining(cv.links.email) });
+  });
+
+  it.each([429, 400, 413])('does not add it to the visitor-fixable message for HTTP %i', async (status) => {
+    mockFetch(new Response('x', { status }));
+
+    await expect(run()).rejects.not.toMatchObject({ message: expect.stringContaining('@') });
+  });
+
+  it('does not add it to an answer that was only cut off', async () => {
+    mockFetch(sseResponse([event('delta', 'partial')]));
+
+    await expect(run()).rejects.not.toMatchObject({ message: expect.stringContaining('@') });
   });
 });
 

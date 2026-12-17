@@ -1,3 +1,5 @@
+import { cv } from '../cv/cv';
+
 export type Role = 'user' | 'assistant';
 
 export interface ChatTurn {
@@ -23,6 +25,11 @@ export class ChatError extends Error {
 // Empty in dev (Vite proxies /api). Set VITE_API_URL at build time for production.
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 
+// When the assistant is down the visitor can still reach the owner. Only the messages the visitor cannot fix
+// themselves get this line (not "too many questions" or "message too long").
+const CONTACT = ` If it keeps failing, email ${cv.links.email}.`;
+const CUT_OFF = 'The answer was cut off. Try again.';
+
 /**
  * POSTs the conversation and reads the Server-Sent Events response.
  * EventSource can't be used here because it only supports GET.
@@ -43,7 +50,7 @@ export async function streamChat(
     });
   } catch (e) {
     if (signal.aborted) throw e;
-    throw new ChatError("Couldn't reach the assistant. Check your connection and try again.");
+    throw new ChatError(`Couldn't reach the assistant. Check your connection and try again.${CONTACT}`);
   }
 
   if (res.status === 429) {
@@ -53,29 +60,41 @@ export async function streamChat(
     throw new ChatError('That message was too long or the conversation got too big. Start a new chat.', res.status);
   }
   if (!res.ok || !res.body) {
-    throw new ChatError('The assistant is unavailable right now. Try again shortly.', res.status);
+    throw new ChatError(`The assistant is unavailable right now. Try again shortly.${CONTACT}`, res.status);
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let finished = false;
 
   while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (e) {
+      // The connection dropped part-way through the answer (unless the visitor pressed Stop).
+      if (signal.aborted) throw e;
+      throw new ChatError(CUT_OFF);
+    }
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
 
     // Events are separated by a blank line.
     let boundary: number;
     while ((boundary = buffer.indexOf('\n\n')) !== -1) {
       const raw = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      dispatch(raw, handlers);
+      if (dispatch(raw, handlers) === 'done') finished = true;
     }
   }
+
+  // The API always ends an answer with a "done" event. Without it the text on screen may be incomplete.
+  if (!finished) throw new ChatError(CUT_OFF);
 }
 
-function dispatch(raw: string, handlers: StreamHandlers): void {
+/** Handles one event and returns its name (null when it carried no data). */
+function dispatch(raw: string, handlers: StreamHandlers): string | null {
   let event = 'message';
   const data: string[] = [];
 
@@ -83,7 +102,7 @@ function dispatch(raw: string, handlers: StreamHandlers): void {
     if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
   }
-  if (data.length === 0) return;
+  if (data.length === 0) return null;
 
   const payload: unknown = JSON.parse(data.join('\n'));
 
@@ -97,4 +116,5 @@ function dispatch(raw: string, handlers: StreamHandlers): void {
     case 'error':
       throw new ChatError(String(payload));
   }
+  return event;
 }
