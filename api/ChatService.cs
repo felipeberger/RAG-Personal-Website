@@ -56,7 +56,7 @@ internal sealed class ChatService(
     // question can never forge extra log lines, while accented letters stay readable.
     private static readonly JsonSerializerOptions LogJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private const int TopK = 4;              // vector hits
+    internal const int TopK = 4;             // vector hits (internal: the retrieval report in tests reads the real value)
     private const int ExpandFromTop = 2;     // follow `related` links for this many top hits
     private const int MaxContextChunks = 8;  // hard cap on chunks sent to the model
     private const int MaxHistory = 8;        // most recent turns sent to the model

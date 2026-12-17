@@ -97,7 +97,7 @@ public class RetrievalEvalTests
     /// The endpoint and deployment come from the environment, or from the nearest .env file. The file is only
     /// read, never applied to the process, so this test changes no global state.
     /// </summary>
-    private static (string Endpoint, string Deployment) AzureSettings()
+    internal static (string Endpoint, string Deployment) AzureSettings()
     {
         var envFile = Path.Combine(RepoPaths.Root(), ".env");
         var fromFile = File.Exists(envFile)

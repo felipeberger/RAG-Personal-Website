@@ -50,6 +50,7 @@ Config comes from `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT
   - `ApiHttpTests.cs`: the whole API over HTTP, in-process (`WebApplicationFactory<Program>` via `Helpers/ApiFactory.cs`; test-only package `Microsoft.AspNetCore.Mvc.Testing`). Only the two Azure clients are fakes. Covers `/health`, the exact Server-Sent Events format that `web/src/chat/streamChat.ts` parses (`sources`, `delta`, `done`, `error`), 400 and 502 mapping with no detail leaked, the rate limit (10 requests per minute), CORS, and the startup refusals (deployment mismatch, missing index). Each test builds its own factory, so rate-limit counters and settings never leak between tests. `Program.cs` loads the nearest `.env` only in Development (`Startup.ShouldLoadDotEnv`: `ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, equals `Development`; unset means Production, which App Service and containers use), so a stray `.env` never reaches production. `api/Properties/launchSettings.json` makes `dotnet run --project api` Development on `http://localhost:5000`, the port the Vite proxy uses; `dotnet run --no-launch-profile` behaves like production. The factory's settings take priority over any `.env`, so the tests do not depend on it. `StartupTests.cs` covers this rule and keeps the launch profile and the Vite proxy port in step.
   - `HostingTests.cs`: what the API needs behind a proxy. With `Hosting:TrustForwardedHeaders` off, `X-Forwarded-For` is ignored; on, each address has its own rate limit, only the last address in the list counts (a forged prefix buys nothing), `ip:port` is one visitor, a missing or garbage header does not break requests, and `Startup.ConfigureForwardedHeaders` is pinned. `AllowedHosts` answers `localhost` by default and 400 for any other `Host`, on `/health` and `/api/chat`, and a configured list replaces the default (case and port ignored). `ApiFactory` takes `trustForwardedHeaders` and `allowedHosts`.
   - `RetrievalEvalTests.cs` + `RetrievalEval/questions.json`: about 30 realistic questions, each mapped to the chunk ids that must be in the retrieved context. Two offline tests run in CI (the set is well formed; every expected id exists in the committed index). The real check, `EveryQuestion_RetrievesTheChunksItExpects`, embeds the questions with Azure OpenAI and is skipped unless `RETRIEVAL_EVAL=1`. See "Chat behavior and chunk content".
+  - `RetrievalReportTests.cs` + `RetrievalEval/probes.json`: the opt-in retrieval report (`RETRIEVAL_REPORT=1`, writes `TestResults/retrieval-report.txt`, never fails on a score) and two offline tests that keep the probe set well formed and pointing at real chunks. See "Retrieval report" under "Retrieval evaluation".
   - If you change the SSE wire format, update `ApiHttpTests` and `web/src/chat/streamChat.ts` together.
 - `web/src/**/*.test.ts(x)`: Vitest unit tests for the web app (the only added dev dependency is `vitest`; components are rendered with `react-dom/server`, so no DOM library is needed).
   - `chat/streamChat.test.ts`: the request, event delivery, chunk splitting (including multi-byte characters), the error event, HTTP status mapping to visitor-safe messages, network failure and cancellation.
@@ -139,6 +140,27 @@ RETRIEVAL_EVAL=1 dotnet test tests/api.tests/api.tests.csproj --filter Retrieval
 ```
 
 It reads `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` from the environment or `.env` (read only, never applied to the process), needs the Cognitive Services OpenAI User role, and embeds about 30 short questions. It fails with every question that missed and what it got instead. When you add a chunk, add a question for it; when you rename or remove one, update the file (the offline test fails until you do).
+
+### Retrieval report (measure before tuning)
+
+The evaluation only says whether a chunk made it into the context, not by how much. To tune retrieval from numbers, run the report. It never fails because of a score and changes nothing:
+
+```bash
+az login
+RETRIEVAL_REPORT=1 dotnet test tests/api.tests/api.tests.csproj --filter "FullyQualifiedName~RetrievalReportTests.Report"
+# then read TestResults/retrieval-report.txt (git-ignored)
+```
+
+It embeds the 31 evaluation questions plus the probes in `RetrievalEval/probes.json` (paraphrases, vague questions, off-topic questions, short follow-ups and short NEW questions after an unrelated one; about 100 strings in a few batches), ranks every chunk by cosine similarity exactly as the API does, and prints per query the top 5 with scores, how each expected chunk was reached (`hit` = vector top-K, `link` = only through a `related` link, `pinned`, `MISS`), whether prefixing a short question with the previous one helps, whether a minimum score could separate answerable from off-topic questions, and which chunks fill the top-K most often. Two offline tests keep `probes.json` well formed and its ids real. Re-run it after changing chunks, `TopK`, expansion, the follow-up rule or the embedded text, and add a probe for any new failure you find.
+
+**Measured on 2026-12-17 (text-embedding-3-small, 69 chunks, TopK 4); status of each finding is in the note after it:**
+
+- Evaluation questions: 30 of 31 are direct vector hits (lowest score 0.48); 5 sit at rank 3 or 4. `project-rise-world-bank` (World Bank question) is rank 9 and only reaches the context through a `related` link, so it depends on that link.
+- **Short NEW question after an unrelated one is broken.** `ChatService.BuildQuery` prefixes any question under 6 words with the previous user message. That helps real follow-ups ("and the team?" rank 10 to 1) but hurts short new questions: "Where is he based?", "Is he available?" and "What are his salary expectations?" asked after a Rust or CardCastle question drop to rank 16, 5 and 7 and the answer chunk is missing from the context; "Does he have a PMP?" falls from rank 1 to 4. Open: the fix changes retrieval behavior, so it needs the owner's decision first.
+- A minimum similarity score does NOT separate the cases: the lowest legitimate top-1 score is 0.247 ("Tell me about him") and the highest off-topic one is 0.321, so a cut-off would refuse real vague questions. The system prompt already declines off-topic requests, and the rate limit bounds the cost. Decision pending; do not add one without new data.
+- Vague questions ("What are his strengths?", "What can he do?", "Why should we hire him?") miss `profile-summary` (rank 5, 6, 36). Their top-1 scores are low (0.25 to 0.35), which could be used to add `profile-summary` to the context instead of refusing.
+- `personal-availability` (17 of 67 queries), `personal-salary` (12) and `learning-dotnet-azure` (11) fill the top-K for many unrelated questions because they are short and name "Felipe" directly. They are harmless but take slots from real answers.
+- "Who did he work for before CardCastle?" misses `relive-digital` (rank 27): there is no chunk that lists his software roles in order, as `consulting-cv-career-progression` does for consulting.
 
 ## Deployment (planned: nothing here is defined in the repo yet)
 
