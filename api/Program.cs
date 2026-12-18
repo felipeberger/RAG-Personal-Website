@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Azure.AI.OpenAI;
@@ -20,6 +21,9 @@ if (string.IsNullOrWhiteSpace(settings.Endpoint))
 if (!Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var endpoint))
     throw new InvalidOperationException(
         "Set AzureOpenAI:Endpoint (or AZURE_OPENAI_ENDPOINT) to your Azure OpenAI endpoint URL.");
+if (settings.DailyQuestionLimit < 0)
+    throw new InvalidOperationException(
+        "AzureOpenAI:DailyQuestionLimit must be 0 (no cap) or the number of questions answered per UTC day.");
 
 // ---------- Knowledge store ----------
 var indexPath = ResolveIndexPath(settings.IndexPath);
@@ -46,6 +50,9 @@ builder.Services.AddSingleton(sp => new ChatService(
     sp.GetRequiredService<IChatClient>(),
     sp.GetRequiredService<ILogger<ChatService>>(),
     settings.LogQuestionText));
+
+// The ceiling on spending: at most DailyQuestionLimit questions per UTC day, whoever asks (see DailyQuota).
+builder.Services.AddSingleton(new DailyQuota(settings.DailyQuestionLimit, TimeProvider.System));
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(settings.AllowedOrigins)
@@ -98,10 +105,22 @@ app.Use(async (context, next) =>
 app.MapGet("/health", () => Results.Ok(new { status = "ok", chunks = store.Count }));
 
 app.MapPost("/api/chat", async (
-        ChatRequest request, HttpContext http, ChatService chat, ILogger<ChatService> log, CancellationToken ct) =>
+        ChatRequest request, HttpContext http, ChatService chat, DailyQuota quota, ILogger<ChatService> log,
+        CancellationToken ct) =>
     {
         if (request.Validate() is { } problem)
             return Results.BadRequest(new { error = problem });
+
+        // Taken before anything is sent to Azure. Invalid requests above never use the allowance.
+        var allowance = quota.TryTake();
+        if (!allowance.Allowed)
+        {
+            if (allowance.FirstDenialToday) log.DailyLimitReached(quota.Limit);
+            http.Response.Headers.RetryAfter =
+                Math.Max(1, (int)Math.Ceiling(allowance.RetryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            return Results.Json(new { error = "The assistant has reached its daily limit. Try again tomorrow." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
 
         var turns = request.Messages!;
 
@@ -190,6 +209,14 @@ internal static class ChatLog
             LogLevel.Information, new EventId(4, nameof(RetrievedWithQuestion)),
             "Chat retrieval: messages={MessageCount} hits={Hits} scores={Scores} question={Question}");
 
+    private static readonly Action<ILogger, int, Exception?> DailyLimitReachedMessage =
+        LoggerMessage.Define<int>(
+            LogLevel.Warning, new EventId(5, nameof(DailyLimitReached)),
+            "Daily question limit of {Limit} reached; the chat answers 503 until the next UTC day");
+
+    // Once per day, on the first refused question. Look for it when deciding whether the limit is set right.
+    public static void DailyLimitReached(this ILogger log, int limit) => DailyLimitReachedMessage(log, limit, null);
+
     public static void Retrieved(this ILogger log, int messageCount, string hits, string scores) =>
         RetrievedMessage(log, messageCount, hits, scores, null);
 
@@ -209,6 +236,9 @@ internal sealed class AiSettings
     public string IndexPath { get; set; } = "data/index.json";
     // Off by default: visitors' questions can contain personal details. Retrieval ids and scores are always logged.
     public bool LogQuestionText { get; set; }
+    // The most questions answered per UTC day, from anyone: the only hard ceiling on spending (0 turns it off).
+    // About $0.0025 a question with gpt-4.1-mini, so 500 is roughly $1.25 a day at most.
+    public int DailyQuestionLimit { get; set; } = 500;
     // No default here on purpose: the configuration binder APPENDS configured items to an array property's
     // default, so a default would stay allowed next to whatever production sets. appsettings.json carries
     // the local-development origin instead.
