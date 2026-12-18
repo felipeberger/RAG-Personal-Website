@@ -44,6 +44,8 @@ public class DailyLimitHttpTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         Assert.Contains("daily limit", body, StringComparison.Ordinal);
+        // The web client tells this 503 from a platform 503 by this exact code (web/src/chat/streamChat.test.ts).
+        Assert.Equal("daily-limit", System.Text.Json.JsonElement.Parse(body).GetProperty("code").GetString());
         Assert.Equal("50400", refused.Headers.GetValues("Retry-After").Single()); // 14 hours to UTC midnight
         Assert.Equal(callsBefore, embedder.Calls.Count);
         Assert.Equal(messagesBefore, chat.Messages.Count);

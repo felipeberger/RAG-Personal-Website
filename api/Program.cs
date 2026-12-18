@@ -118,7 +118,10 @@ app.MapPost("/api/chat", async (
             if (allowance.FirstDenialToday) log.DailyLimitReached(quota.Limit);
             http.Response.Headers.RetryAfter =
                 Math.Max(1, (int)Math.Ceiling(allowance.RetryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-            return Results.Json(new { error = "The assistant has reached its daily limit. Try again tomorrow." },
+            // "code" is what web/src/chat/streamChat.ts looks for to tell this 503 from a platform 503 (for example
+            // while App Service restarts): change it there and in the tests together.
+            return Results.Json(
+                new { error = "The assistant has reached its daily limit. Try again tomorrow.", code = "daily-limit" },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
