@@ -218,8 +218,64 @@ public partial class ProvisionScriptTests
 
         // OIDC identity: federated credential for the production environment only.
         var credential = Assert.Single(changes, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal));
-        Assert.Contains("environment:production", credential, StringComparison.Ordinal);
+        Assert.Contains(ImmutableSubject, credential, StringComparison.Ordinal);
         Assert.Contains("api://AzureADTokenExchange", credential, StringComparison.Ordinal);
+    }
+
+    // ---------- The federated credential's subject (what GitHub puts in the token) ----------
+
+    private const string ImmutableSubject = "repo:felipeberger@3889386/RAG-Personal-Website@1454895545:environment:production";
+    private const string NameSubject = "repo:felipeberger/RAG-Personal-Website:environment:production";
+
+    [RequiresBashAndCurlFact]
+    public async Task Credential_UsesTheNumericIdsGitHubPutsInTheToken()
+    {
+        var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains($"\"subject\":\"{ImmutableSubject}\"", Assert.Single(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.Contains(NameSubject, StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task ExistingCredentialWithTheOldNameSubject_IsUpdatedNotDuplicated()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["CREDENTIAL_SUBJECT"] = NameSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        var update = Assert.Single(calls, c => c.StartsWith("ad app federated-credential update", StringComparison.Ordinal));
+        Assert.Contains(ImmutableSubject, update, StringComparison.Ordinal);
+        Assert.Contains("--federated-credential-id github-production", update, StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task ExistingCredentialWithTheRightSubject_IsLeftAlone()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["CREDENTIAL_SUBJECT"] = ImmutableSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.DoesNotContain(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal) || c.StartsWith("ad app federated-credential update", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task OidcSubjectOverride_IsUsedWithoutAskingGitHub()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["OIDC_SUBJECT"] = NameSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains(NameSubject, Assert.Single(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.Contains("api.github.com", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task GitHubUnreadable_StopsBeforeAnyChange()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["GITHUB_FAIL"] = "1" }, ["--app", "my-api"]);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("set OIDC_SUBJECT yourself", result.Error, StringComparison.Ordinal);
+        Assert.Empty(Changes(calls));
     }
 
     [RequiresBashAndCurlFact]
@@ -247,15 +303,27 @@ public partial class ProvisionScriptTests
     }
 
     [RequiresBashAndCurlTheory]
-    [InlineData("DeploymentToken\nhttps://github.com/someone/repo")]
     [InlineData("GitHub\nnone")]
-    public async Task StaticWebAppNotSetUpAsAgreed_StopsBeforeAnyChange(string swaState)
+    [InlineData("GitHub\nhttps://github.com/felipeberger/RAG-Personal-Website")]
+    [InlineData("\nnone")]
+    public async Task StaticWebAppNotOnTheTokenPolicy_StopsBeforeAnyChange(string swaState)
     {
         var (result, calls) = await RunAsync(swaState, "--app", "my-api");
 
         Assert.Equal(2, result.ExitCode);
-        Assert.Contains("must be unlinked and use the deployment-token policy", result.Error, StringComparison.Ordinal);
+        Assert.Contains("must use the deployment-token policy", result.Error, StringComparison.Ordinal);
         Assert.Empty(Changes(calls));
+    }
+
+    // The deploy action fills in the repository on the first deployment (provider GitHub, branch main) and the policy
+    // stays on the token, so a Static Web App that has already been deployed to must still be accepted.
+    [RequiresBashAndCurlFact]
+    public async Task StaticWebAppFilledInByTheFirstDeploy_IsStillAccepted()
+    {
+        var (result, _) = await RunAsync("DeploymentToken\nhttps://github.com/felipeberger/RAG-Personal-Website", "--app", "my-api", "--dry-run");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("uses the deployment token", result.Output, StringComparison.Ordinal);
     }
 
     // A stand-in for the Azure CLI: logs every call and answers the reads the script makes. Resources do not
@@ -271,6 +339,11 @@ public partial class ProvisionScriptTests
           "group show"*) ;;
           "cognitiveservices account show"*"--query id"*) echo /subscriptions/sub-1/resourceGroups/rg-personal-site/providers/Microsoft.CognitiveServices/accounts/fberger-personal-oai ;;
           "cognitiveservices account show"*"properties.endpoint"*) echo https://oai.example/ ;;
+          "rest "*"api.github.com"*)
+            [ -z "${GITHUB_FAIL:-}" ] || exit 1
+            printf '%s\n' felipeberger 3889386 RAG-Personal-Website 1454895545
+            ;;
+          "ad app federated-credential list"*) echo "${CREDENTIAL_SUBJECT:-}" ;;
           "rest "*) printf '%s\n' "$SWA_STATE" ;;
           "provider show"*) echo "$PROVIDER_STATE" ;;
           "role assignment create"*)

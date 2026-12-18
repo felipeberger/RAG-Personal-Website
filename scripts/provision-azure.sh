@@ -21,7 +21,8 @@ Usage: provision-azure.sh --app NAME [--dry-run]
   -h, --help   show this help
 
 Names can be overridden with environment variables: RG, LOCATION, PLAN, WORKSPACE, SWA, OPENAI, SITE_URL,
-GH_REPO, DEPLOY_APP, ROLE_RETRY_DELAY (seconds between role-assignment retries, default 15).
+GH_REPO, DEPLOY_APP, OIDC_SUBJECT (the federated credential's subject; default: read from the GitHub API),
+ROLE_RETRY_DELAY (seconds between role-assignment retries, default 15).
 EOF
 }
 
@@ -86,9 +87,27 @@ swa_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/staticSit
 swa_state=$(az rest --method get --url "https://management.azure.com$swa_id?api-version=2023-12-01" \
   --query "[properties.deploymentAuthPolicy, properties.repositoryUrl || 'none']" -o tsv 2>/dev/null | paste -sd' ') ||
   die "Static Web App $SWA not found in $RG: create it first (see the owner checklist)"
-[ "$swa_state" = "DeploymentToken none" ] ||
-  die "Static Web App $SWA must be unlinked and use the deployment-token policy (found: $swa_state)"
-note "Static Web App $SWA is unlinked and uses the deployment token"
+# Only the policy matters. The repository fields are empty on a new app and are filled in by the deploy action on the
+# first deployment (provider GitHub, branch main); that is metadata and does not change how deploys authenticate.
+[ "${swa_state%% *}" = "DeploymentToken" ] ||
+  die "Static Web App $SWA must use the deployment-token policy (found: $swa_state)"
+note "Static Web App $SWA uses the deployment token"
+
+# The federated credential's subject must equal, character for character, what GitHub puts in the workflow's token.
+# Repositories on GitHub's "immutable subject" setting (new ones, and this one) use numeric ids, which cannot be
+# taken over by re-creating a deleted repository name: repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:production. The
+# ids are read from the public GitHub API (no token). A repository that still uses names needs OIDC_SUBJECT set to
+# repo:OWNER/REPO:environment:production. If a login ever fails with AADSTS700213, the error prints the exact subject.
+if [ -n "${OIDC_SUBJECT:-}" ]; then
+  subject=$OIDC_SUBJECT
+else
+  github_ids=$(az rest --method get --skip-authorization-header --url "https://api.github.com/repos/$GH_REPO" \
+    --query "[owner.login, owner.id, name, id]" -o tsv 2>/dev/null | paste -sd' ') || github_ids=""
+  read -r gh_owner gh_owner_id gh_name gh_id <<<"$github_ids" || true
+  [ -n "${gh_id:-}" ] || die "could not read $GH_REPO from the GitHub API; set OIDC_SUBJECT yourself (see the comment in the script)"
+  subject="repo:$gh_owner@$gh_owner_id/$gh_name@$gh_id:environment:production"
+fi
+note "federated credential subject $subject"
 
 # A subscription must have each resource provider registered before it can use it; a brand-new one often has
 # Microsoft.Insights (diagnostic settings) missing. Registering is free and harmless.
@@ -199,11 +218,18 @@ if [ "$client_id" != "<client-id>" ] && [ -n "$(az ad sp list --filter "appId eq
 else
   run az ad sp create --id "$client_id" -o none
 fi
-if [ "$client_id" != "<client-id>" ] &&
-  [ -n "$(az ad app federated-credential list --id "$client_id" --query "[?name=='github-production'].name" -o tsv)" ]; then
+credential=$(printf '{"name":"github-production","issuer":"https://token.actions.githubusercontent.com","subject":"%s","audiences":["api://AzureADTokenExchange"]}' "$subject")
+current_subject=""
+if [ "$client_id" != "<client-id>" ]; then
+  current_subject=$(az ad app federated-credential list --id "$client_id" --query "[?name=='github-production'].subject | [0]" -o tsv)
+fi
+if [ "$current_subject" = "$subject" ]; then
   note "federated credential exists"
+elif [ -n "$current_subject" ]; then
+  note "federated credential has a different subject ($current_subject): updating it"
+  run az ad app federated-credential update --id "$client_id" --federated-credential-id github-production \
+    --parameters "{\"subject\":\"$subject\"}" -o none
 else
-  credential=$(printf '{"name":"github-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:%s:environment:production","audiences":["api://AzureADTokenExchange"]}' "$GH_REPO")
   run az ad app federated-credential create --id "$client_id" --parameters "$credential" -o none
 fi
 if [ "$client_id" = "<client-id>" ]; then
