@@ -24,7 +24,7 @@ export const cv = {
     email: 'contact@felipeberger.dev',
   },
   summary:
-    'Product-minded software engineer with 4+ years of experience designing, building and maintaining backend services, APIs, third-party integrations and data-intensive systems. Experienced in Ruby on Rails, PostgreSQL and production debugging, with a focus on reliability, performance, testing and maintainable architecture. Has taken features from customer research through to production, and supported systems used by 150k+ users while working directly with users and stakeholders to solve complex problems.',
+    'Product-minded software engineer with 5 years of experience designing, building and maintaining backend services, APIs, third-party integrations and data-intensive systems. Experienced in Ruby on Rails, PostgreSQL and production debugging, with a focus on reliability, performance, testing and maintainable architecture. Has taken features from customer research through to production, and supported systems used by 150k+ users while working directly with users and stakeholders to solve complex problems.',
 
   experience: [
     {
