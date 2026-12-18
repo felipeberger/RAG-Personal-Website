@@ -34,5 +34,7 @@
   { "question": "What software engineering jobs has Felipe had, in order?", "expect": ["software-career-progression"] },
   { "question": "Does this website use cookies or analytics?", "expect": ["personal-privacy"] },
   { "question": "What happens to the questions I type into this chat?", "expect": ["personal-privacy"] },
-  { "question": "Is my data private when I use this assistant?", "expect": ["personal-privacy"] }
+  { "question": "Is my data private when I use this assistant?", "expect": ["personal-privacy"] },
+  { "question": "Do you log or record the questions I ask?", "expect": ["personal-privacy"] },
+  { "question": "Are my chat messages saved anywhere?", "expect": ["personal-privacy"] }
 ]
