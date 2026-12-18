@@ -21,7 +21,8 @@ Usage: provision-azure.sh --app NAME [--dry-run]
   -h, --help   show this help
 
 Names can be overridden with environment variables: RG, LOCATION, PLAN, WORKSPACE, SWA, OPENAI, SITE_URL,
-GH_REPO, DEPLOY_APP.
+GH_REPO, DEPLOY_APP, OIDC_SUBJECT (the federated credential's subject; default: read from the GitHub API),
+ROLE_RETRY_DELAY (seconds between role-assignment retries, default 15).
 EOF
 }
 
@@ -34,6 +35,7 @@ OPENAI=${OPENAI:-fberger-personal-oai}
 SITE_URL=${SITE_URL:-https://felipeberger.dev}
 GH_REPO=${GH_REPO:-felipeberger/RAG-Personal-Website}
 DEPLOY_APP=${DEPLOY_APP:-sp-personal-site-deploy}
+ROLE_RETRY_DELAY=${ROLE_RETRY_DELAY:-15}
 EMBEDDING_DEPLOYMENT=text-embedding-3-small
 CHAT_DEPLOYMENT=chat
 SWA_ROLE="Personal site Static Web App token reader"
@@ -85,9 +87,39 @@ swa_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/staticSit
 swa_state=$(az rest --method get --url "https://management.azure.com$swa_id?api-version=2023-12-01" \
   --query "[properties.deploymentAuthPolicy, properties.repositoryUrl || 'none']" -o tsv 2>/dev/null | paste -sd' ') ||
   die "Static Web App $SWA not found in $RG: create it first (see the owner checklist)"
-[ "$swa_state" = "DeploymentToken none" ] ||
-  die "Static Web App $SWA must be unlinked and use the deployment-token policy (found: $swa_state)"
-note "Static Web App $SWA is unlinked and uses the deployment token"
+# Only the policy matters. The repository fields are empty on a new app and are filled in by the deploy action on the
+# first deployment (provider GitHub, branch main); that is metadata and does not change how deploys authenticate.
+[ "${swa_state%% *}" = "DeploymentToken" ] ||
+  die "Static Web App $SWA must use the deployment-token policy (found: $swa_state)"
+note "Static Web App $SWA uses the deployment token"
+
+# The federated credential's subject must equal, character for character, what GitHub puts in the workflow's token.
+# Repositories on GitHub's "immutable subject" setting (new ones, and this one) use numeric ids, which cannot be
+# taken over by re-creating a deleted repository name: repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:production. The
+# ids are read from the public GitHub API (no token). A repository that still uses names needs OIDC_SUBJECT set to
+# repo:OWNER/REPO:environment:production. If a login ever fails with AADSTS700213, the error prints the exact subject.
+if [ -n "${OIDC_SUBJECT:-}" ]; then
+  subject=$OIDC_SUBJECT
+else
+  github_ids=$(az rest --method get --skip-authorization-header --url "https://api.github.com/repos/$GH_REPO" \
+    --query "[owner.login, owner.id, name, id]" -o tsv 2>/dev/null | paste -sd' ') || github_ids=""
+  read -r gh_owner gh_owner_id gh_name gh_id <<<"$github_ids" || true
+  [ -n "${gh_id:-}" ] || die "could not read $GH_REPO from the GitHub API; set OIDC_SUBJECT yourself (see the comment in the script)"
+  subject="repo:$gh_owner@$gh_owner_id/$gh_name@$gh_id:environment:production"
+fi
+note "federated credential subject $subject"
+
+# A subscription must have each resource provider registered before it can use it; a brand-new one often has
+# Microsoft.Insights (diagnostic settings) missing. Registering is free and harmless.
+step "Resource providers"
+for provider in Microsoft.Web Microsoft.OperationalInsights Microsoft.Insights Microsoft.CognitiveServices Microsoft.Authorization; do
+  state=$(az provider show -n "$provider" --query registrationState -o tsv 2>/dev/null || true)
+  if [ "$state" = "Registered" ]; then
+    note "$provider registered"
+  else
+    run az provider register --namespace "$provider" --wait
+  fi
+done
 
 webapp_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.Web/sites/$app"
 workspace_id="/subscriptions/$sub/resourceGroups/$RG/providers/Microsoft.OperationalInsights/workspaces/$WORKSPACE"
@@ -135,17 +167,27 @@ else
     --logs '[{"category":"AppServiceConsoleLogs","enabled":true}]' -o none
 fi
 
-# assign_role PRINCIPAL_ID ROLE SCOPE: grants a service principal a role unless it already has it.
+# assign_role PRINCIPAL_ID ROLE SCOPE: grants a service principal a role unless it already has it. A role or a
+# service principal created a moment ago is not always visible yet ("Role '...' doesn't exist", "Principal ... does
+# not exist"), so a failed assignment is retried for about two minutes before the script gives up.
 assign_role() {
-  local principal=$1 role=$2 scope=$3 existing
+  local principal=$1 role=$2 scope=$3 existing attempt=1
   existing=$(az role assignment list --assignee-object-id "$principal" --role "$role" --scope "$scope" \
     --query "[0].id" -o tsv 2>/dev/null || true)
   if [ -n "$existing" ]; then
     note "$role already assigned"
-  else
-    run az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
-      --role "$role" --scope "$scope" -o none
+    return 0
   fi
+  until run az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+    --role "$role" --scope "$scope" -o none; do
+    if [ "$attempt" -ge 8 ]; then
+      printf 'error: could not assign %s after %d attempts\n' "$role" "$attempt" >&2
+      return 1
+    fi
+    note "not visible yet, trying again in ${ROLE_RETRY_DELAY}s ($attempt of 8)"
+    sleep "$ROLE_RETRY_DELAY"
+    attempt=$((attempt + 1))
+  done
 }
 
 step "The web app's managed identity may call the OpenAI deployments"
@@ -176,11 +218,18 @@ if [ "$client_id" != "<client-id>" ] && [ -n "$(az ad sp list --filter "appId eq
 else
   run az ad sp create --id "$client_id" -o none
 fi
-if [ "$client_id" != "<client-id>" ] &&
-  [ -n "$(az ad app federated-credential list --id "$client_id" --query "[?name=='github-production'].name" -o tsv)" ]; then
+credential=$(printf '{"name":"github-production","issuer":"https://token.actions.githubusercontent.com","subject":"%s","audiences":["api://AzureADTokenExchange"]}' "$subject")
+current_subject=""
+if [ "$client_id" != "<client-id>" ]; then
+  current_subject=$(az ad app federated-credential list --id "$client_id" --query "[?name=='github-production'].subject | [0]" -o tsv)
+fi
+if [ "$current_subject" = "$subject" ]; then
   note "federated credential exists"
+elif [ -n "$current_subject" ]; then
+  note "federated credential has a different subject ($current_subject): updating it"
+  run az ad app federated-credential update --id "$client_id" --federated-credential-id github-production \
+    --parameters "{\"subject\":\"$subject\"}" -o none
 else
-  credential=$(printf '{"name":"github-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:%s:environment:production","audiences":["api://AzureADTokenExchange"]}' "$GH_REPO")
   run az ad app federated-credential create --id "$client_id" --parameters "$credential" -o none
 fi
 if [ "$client_id" = "<client-id>" ]; then

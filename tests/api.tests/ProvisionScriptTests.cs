@@ -18,10 +18,17 @@ public partial class ProvisionScriptTests
     private static string ScriptPath => RepoPaths.Combine("scripts", "provision-azure.sh");
 
     // A change is any az command that creates, sets, assigns, updates or deletes something.
-    [GeneratedRegex(@"\b(create|set|assign|update|delete)\b")]
+    [GeneratedRegex(@"\b(create|set|assign|update|delete|register)\b")]
     private static partial Regex ChangeCommand();
 
-    private static async Task<(ScriptResult Result, string[] Calls)> RunAsync(string swaState, params string[] args)
+    private static Task<(ScriptResult Result, string[] Calls)> RunAsync(string swaState, params string[] args) =>
+        RunWithProvidersAsync(swaState, "Registered", args);
+
+    private static Task<(ScriptResult Result, string[] Calls)> RunWithProvidersAsync(string swaState, string providerState, string[] args) =>
+        RunWithEnvironmentAsync(swaState, providerState, new Dictionary<string, string>(), args);
+
+    /// <param name="extraEnvironment">Switches for the stub az (for example how many role assignments fail first).</param>
+    private static async Task<(ScriptResult Result, string[] Calls)> RunWithEnvironmentAsync(string swaState, string providerState, Dictionary<string, string> extraEnvironment, string[] args)
     {
         var dir = Directory.CreateTempSubdirectory("provision-test-").FullName;
         try
@@ -38,6 +45,10 @@ public partial class ProvisionScriptTests
             start.Environment["PATH"] = dir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
             start.Environment["AZ_LOG"] = log;
             start.Environment["SWA_STATE"] = swaState;
+            start.Environment["PROVIDER_STATE"] = providerState;
+            start.Environment["ROLE_RETRY_DELAY"] = "0";
+            start.Environment["ROLE_FAILURES_DIR"] = dir;
+            foreach (var (key, value) in extraEnvironment) start.Environment[key] = value;
 
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
@@ -126,6 +137,61 @@ public partial class ProvisionScriptTests
     }
 
     [RequiresBashAndCurlFact]
+    public async Task RoleAssignmentThatIsNotVisibleYet_IsRetriedUntilItWorks()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["ROLE_NOT_VISIBLE_TIMES"] = "3" }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("not visible yet", result.Output, StringComparison.Ordinal);
+        // The first assignment failed three times, then worked; the other two were made once each.
+        Assert.Equal(3 + 3, calls.Count(c => c.StartsWith("role assignment create", StringComparison.Ordinal)));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task RoleAssignmentThatNeverWorks_StopsWithAnError()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["ROLE_NOT_VISIBLE_TIMES"] = "100" }, ["--app", "my-api"]);
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("could not assign Cognitive Services OpenAI User after 8 attempts", result.Error, StringComparison.Ordinal);
+        Assert.Equal(8, calls.Count(c => c.StartsWith("role assignment create", StringComparison.Ordinal)));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task Run_RegistersEveryProviderThatIsNotRegistered_BeforeUsingIt()
+    {
+        var (result, calls) = await RunWithProvidersAsync(UnlinkedWithToken, "NotRegistered", ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        foreach (var provider in new[] { "Microsoft.Web", "Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.CognitiveServices", "Microsoft.Authorization" })
+            Assert.Contains($"provider register --namespace {provider} --wait", calls);
+
+        // Registering comes before the first resource is created (the console-log setting needs Microsoft.Insights).
+        var firstRegister = Array.FindIndex(calls, c => c.StartsWith("provider register", StringComparison.Ordinal));
+        var firstCreate = Array.FindIndex(calls, c => c.Contains(" create ", StringComparison.Ordinal) && !c.StartsWith("provider", StringComparison.Ordinal));
+        Assert.InRange(firstRegister, 0, firstCreate - 1);
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task Run_LeavesRegisteredProvidersAlone()
+    {
+        var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.DoesNotContain(calls, c => c.StartsWith("provider register", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task DryRun_PrintsProviderRegistrationButDoesNotDoIt()
+    {
+        var (result, calls) = await RunWithProvidersAsync(UnlinkedWithToken, "NotRegistered", ["--app", "my-api", "--dry-run"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("+ az provider register --namespace Microsoft.Insights --wait", result.Output, StringComparison.Ordinal);
+        Assert.Empty(Changes(calls));
+    }
+
+    [RequiresBashAndCurlFact]
     public async Task Run_MakesTheAgreedChanges()
     {
         var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
@@ -152,8 +218,64 @@ public partial class ProvisionScriptTests
 
         // OIDC identity: federated credential for the production environment only.
         var credential = Assert.Single(changes, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal));
-        Assert.Contains("environment:production", credential, StringComparison.Ordinal);
+        Assert.Contains(ImmutableSubject, credential, StringComparison.Ordinal);
         Assert.Contains("api://AzureADTokenExchange", credential, StringComparison.Ordinal);
+    }
+
+    // ---------- The federated credential's subject (what GitHub puts in the token) ----------
+
+    private const string ImmutableSubject = "repo:felipeberger@3889386/RAG-Personal-Website@1454895545:environment:production";
+    private const string NameSubject = "repo:felipeberger/RAG-Personal-Website:environment:production";
+
+    [RequiresBashAndCurlFact]
+    public async Task Credential_UsesTheNumericIdsGitHubPutsInTheToken()
+    {
+        var (result, calls) = await RunAsync(UnlinkedWithToken, "--app", "my-api");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains($"\"subject\":\"{ImmutableSubject}\"", Assert.Single(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.Contains(NameSubject, StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task ExistingCredentialWithTheOldNameSubject_IsUpdatedNotDuplicated()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["CREDENTIAL_SUBJECT"] = NameSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        var update = Assert.Single(calls, c => c.StartsWith("ad app federated-credential update", StringComparison.Ordinal));
+        Assert.Contains(ImmutableSubject, update, StringComparison.Ordinal);
+        Assert.Contains("--federated-credential-id github-production", update, StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task ExistingCredentialWithTheRightSubject_IsLeftAlone()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["CREDENTIAL_SUBJECT"] = ImmutableSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.DoesNotContain(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal) || c.StartsWith("ad app federated-credential update", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task OidcSubjectOverride_IsUsedWithoutAskingGitHub()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["OIDC_SUBJECT"] = NameSubject }, ["--app", "my-api"]);
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains(NameSubject, Assert.Single(calls, c => c.StartsWith("ad app federated-credential create", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(calls, c => c.Contains("api.github.com", StringComparison.Ordinal));
+    }
+
+    [RequiresBashAndCurlFact]
+    public async Task GitHubUnreadable_StopsBeforeAnyChange()
+    {
+        var (result, calls) = await RunWithEnvironmentAsync(UnlinkedWithToken, "Registered", new() { ["GITHUB_FAIL"] = "1" }, ["--app", "my-api"]);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.Contains("set OIDC_SUBJECT yourself", result.Error, StringComparison.Ordinal);
+        Assert.Empty(Changes(calls));
     }
 
     [RequiresBashAndCurlFact]
@@ -181,15 +303,27 @@ public partial class ProvisionScriptTests
     }
 
     [RequiresBashAndCurlTheory]
-    [InlineData("DeploymentToken\nhttps://github.com/someone/repo")]
     [InlineData("GitHub\nnone")]
-    public async Task StaticWebAppNotSetUpAsAgreed_StopsBeforeAnyChange(string swaState)
+    [InlineData("GitHub\nhttps://github.com/felipeberger/RAG-Personal-Website")]
+    [InlineData("\nnone")]
+    public async Task StaticWebAppNotOnTheTokenPolicy_StopsBeforeAnyChange(string swaState)
     {
         var (result, calls) = await RunAsync(swaState, "--app", "my-api");
 
         Assert.Equal(2, result.ExitCode);
-        Assert.Contains("must be unlinked and use the deployment-token policy", result.Error, StringComparison.Ordinal);
+        Assert.Contains("must use the deployment-token policy", result.Error, StringComparison.Ordinal);
         Assert.Empty(Changes(calls));
+    }
+
+    // The deploy action fills in the repository on the first deployment (provider GitHub, branch main) and the policy
+    // stays on the token, so a Static Web App that has already been deployed to must still be accepted.
+    [RequiresBashAndCurlFact]
+    public async Task StaticWebAppFilledInByTheFirstDeploy_IsStillAccepted()
+    {
+        var (result, _) = await RunAsync("DeploymentToken\nhttps://github.com/felipeberger/RAG-Personal-Website", "--app", "my-api", "--dry-run");
+
+        Assert.True(result.ExitCode == 0, result.All);
+        Assert.Contains("uses the deployment token", result.Output, StringComparison.Ordinal);
     }
 
     // A stand-in for the Azure CLI: logs every call and answers the reads the script makes. Resources do not
@@ -205,7 +339,22 @@ public partial class ProvisionScriptTests
           "group show"*) ;;
           "cognitiveservices account show"*"--query id"*) echo /subscriptions/sub-1/resourceGroups/rg-personal-site/providers/Microsoft.CognitiveServices/accounts/fberger-personal-oai ;;
           "cognitiveservices account show"*"properties.endpoint"*) echo https://oai.example/ ;;
+          "rest "*"api.github.com"*)
+            [ -z "${GITHUB_FAIL:-}" ] || exit 1
+            printf '%s\n' felipeberger 3889386 RAG-Personal-Website 1454895545
+            ;;
+          "ad app federated-credential list"*) echo "${CREDENTIAL_SUBJECT:-}" ;;
           "rest "*) printf '%s\n' "$SWA_STATE" ;;
+          "provider show"*) echo "$PROVIDER_STATE" ;;
+          "role assignment create"*)
+            # ROLE_NOT_VISIBLE_TIMES=n makes the first n role assignments fail, like a role created a moment ago.
+            done_count=$(cat "$ROLE_FAILURES_DIR/failed" 2>/dev/null || echo 0)
+            if [ "$done_count" -lt "${ROLE_NOT_VISIBLE_TIMES:-0}" ]; then
+              echo $((done_count + 1)) > "$ROLE_FAILURES_DIR/failed"
+              echo "(RoleDefinitionDoesNotExist) Role does not exist" >&2
+              exit 1
+            fi
+            ;;
           *"identity show"*) echo principal-1 ;;
           "ad app list"*) if grep -q "^ad app create" "$AZ_LOG"; then echo app-1; fi ;;
           "ad sp list"*) if grep -q "^ad sp create" "$AZ_LOG"; then echo sp-1; fi ;;

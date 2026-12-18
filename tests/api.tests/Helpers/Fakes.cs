@@ -77,6 +77,16 @@ internal sealed class LogCapture : ILoggerProvider
     private sealed class Capture<T>(LogCapture owner) : Capture(owner, typeof(T).FullName!), ILogger<T>;
 }
 
+/// <summary>A clock the test moves by hand.</summary>
+internal sealed class ManualTime(DateTimeOffset start) : TimeProvider
+{
+    private DateTimeOffset _now = start;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan by) => _now += by;
+}
+
 /// <summary>Embedding generator that returns a fixed vector and records what it was asked to embed.</summary>
 internal sealed class FakeEmbedder(float[] vector) : IEmbeddingGenerator<string, Embedding<float>>
 {

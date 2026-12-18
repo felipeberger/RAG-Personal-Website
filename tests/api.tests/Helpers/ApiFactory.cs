@@ -24,10 +24,14 @@ internal sealed class ApiFactory(
     bool logQuestionText = false,
     LogCapture? logs = null,
     bool trustForwardedHeaders = false,
-    string? allowedHosts = null) : WebApplicationFactory<Program>
+    string? allowedHosts = null,
+    int? dailyQuestionLimit = null,
+    DailyQuota? dailyQuota = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (dailyQuestionLimit is not null)
+            builder.UseSetting("AzureOpenAI:DailyQuestionLimit", dailyQuestionLimit.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (trustForwardedHeaders) builder.UseSetting(Startup.TrustForwardedHeadersKey, "true");
         if (allowedHosts is not null) builder.UseSetting("AllowedHosts", allowedHosts);
         if (logQuestionText) builder.UseSetting("AzureOpenAI:LogQuestionText", "true");
@@ -46,6 +50,12 @@ internal sealed class ApiFactory(
             services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(embedder);
             services.RemoveAll<IChatClient>();
             services.AddSingleton(chat);
+            if (dailyQuota is not null)
+            {
+                // A quota on a clock the test controls, instead of the one built from the setting.
+                services.RemoveAll<DailyQuota>();
+                services.AddSingleton(dailyQuota);
+            }
         });
     }
 }
