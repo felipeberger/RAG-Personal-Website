@@ -42,5 +42,16 @@
     "tags": ["roles", "preferences", "product-engineer", "backend", "open-to-work", "stack", "hiring"],
     "related": ["background-research-to-engineering", "skills-backend", "skills-frontend", "personal-availability"],
     "text": "Felipe has experience in customer research and backend development, with some experience in frontend development as well. He is looking for Product Engineer or Backend development roles, and he is also open to different tech stacks or different kinds of roles."
+  },
+  {
+    "id": "personal-privacy",
+    "source": "personal-info",
+    "type": "faq",
+    "title": "Privacy: what happens to visitors' questions",
+    "org": null,
+    "period": null,
+    "tags": ["privacy", "data", "cookies", "analytics", "azure-openai", "visitors"],
+    "related": ["contact-links"],
+    "text": "Visitors' questions are sent to the assistant, which uses Azure OpenAI (a Microsoft service) to write each answer. Each question is sent together with the last few messages of the conversation. Microsoft may keep requests for a limited time to check for abuse. The website does not log visitors' questions. The website does not use cookies, analytics or advertising. A visitor's network address is held in memory only, to limit how many questions one person can ask. Visitors should not type sensitive personal details. Questions about their data can be sent to Felipe at contact@felipeberger.dev."
   }
 ]

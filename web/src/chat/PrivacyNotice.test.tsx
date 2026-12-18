@@ -21,9 +21,13 @@ describe('PrivacyNotice', () => {
     expect(text).toMatch(/may keep requests for a limited time/);
   });
 
-  it('says what the site does not do, and is honest about debugging', () => {
-    expect(text).toMatch(/does not log your questions, apart from short debugging sessions/);
-    expect(text).toMatch(/cookies, analytics or advertising/);
+  it('says the site does not use cookies, analytics or advertising', () => {
+    expect(text).toMatch(/does not use cookies, analytics or advertising/);
+  });
+
+  it('says nothing about server logs (the owner chose to leave the topic out)', () => {
+    expect(text).not.toMatch(/\blog(s|ged|ging)?\b/i);
+    expect(text).not.toMatch(/debug/i);
   });
 
   it('explains why the address is used, and that it is only in memory', () => {

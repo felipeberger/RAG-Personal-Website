@@ -31,5 +31,10 @@
   { "question": "Does Felipe have a PMP certification?", "expect": ["cert-pmp"] },
   { "question": "What regulatory or legal work did Felipe do before consulting?", "expect": ["consulting-cv-regulatory-legal-background"] },
   { "question": "What can Felipe do?", "expect": ["what-can-he-do"] },
-  { "question": "What software engineering jobs has Felipe had, in order?", "expect": ["software-career-progression"] }
+  { "question": "What software engineering jobs has Felipe had, in order?", "expect": ["software-career-progression"] },
+  { "question": "Does this website use cookies or analytics?", "expect": ["personal-privacy"] },
+  { "question": "What happens to the questions I type into this chat?", "expect": ["personal-privacy"] },
+  { "question": "Is my data private when I use this assistant?", "expect": ["personal-privacy"] },
+  { "question": "Do you log or record the questions I ask?", "expect": ["personal-privacy"] },
+  { "question": "Are my chat messages saved anywhere?", "expect": ["personal-privacy"] }
 ]
