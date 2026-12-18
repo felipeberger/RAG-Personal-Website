@@ -11,7 +11,7 @@ describe('PrivacyNotice', () => {
   const text = html;
 
   it('is a native, closed disclosure with a "Privacy" summary (works without script, keyboard and screen reader ready)', () => {
-    expect(html).toMatch(/^<details class="privacy"><summary>Privacy<\/summary>/);
+    expect(html).toMatch(/^<details class="disclosure privacy" name="footer-panel"><summary>Privacy<\/summary>/);
     expect(html).not.toContain(' open');
   });
 

@@ -120,6 +120,43 @@ a {
   padding-bottom: 8vh;
 }
 
+/* The chat page is the column plus a footer under it, so the footer sits at the bottom of the window on a short
+   page and after the content on a long one. */
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.app > .page {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- Footer ---------- */
+
+/* AI disclosure, privacy panel and "View CV". */
+.site-footer {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 1rem var(--gutter) max(1.5rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+}
+
+.site-footer {
+  position: relative; /* the open panels are placed against it */
+}
+
+/* One line of separate items; wraps only when the window is too narrow for all three. */
+.footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+
 /* ---------- Landing ---------- */
 
 .hero {
@@ -136,8 +173,8 @@ a {
 }
 
 .hero p {
-  margin: 0.75rem auto 0;
-  max-width: 38rem;
+  margin: 0.75rem 0 0; /* the full column width, so the tagline stays on one line on a wide window */
+  text-wrap: balance; /* on a narrow window it wraps into even lines instead of leaving one word alone */
   color: var(--muted);
   font-size: var(--text-size);
 }
@@ -178,6 +215,16 @@ a {
 .topbar button {
   padding: 0.35rem 0.8rem;
   font-size: 0.875rem;
+}
+
+/* The name links back to a new chat; it looks like plain text and dims a little on hover. */
+.topbar .brand {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.topbar .brand:hover {
+  opacity: 0.8;
 }
 
 .log {
@@ -221,7 +268,7 @@ a {
 
 .composer {
   position: relative;
-  padding: 0.9rem 3.5rem 0.9rem 1.1rem;
+  padding: 0.75rem 3.5rem 0.75rem 1.1rem;
   border: 1px solid var(--muted); /* 3:1 or more against the page and the fill: tested in styles.test.ts */
   border-radius: 1.25rem;
   background: var(--surface);
@@ -272,11 +319,24 @@ a {
   cursor: not-allowed;
 }
 
-/* Docked at the bottom once a conversation has started. */
-.page.started .composer {
+/* Once a conversation has started, the composer and the footer sit in one block docked to the bottom of the window.
+   The block is the last thing on the page, so scrolled to the end it is exactly where it is while stuck. */
+.dock {
   position: sticky;
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  margin-top: auto;
+  bottom: 0;
+  z-index: 1;
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 0.5rem var(--gutter) 0;
+  background: var(--bg);
+}
+
+.dock .site-footer {
+  position: static; /* the open panels are placed against the dock, above the composer */
+  max-width: none;
+  margin-top: 0.75rem;
+  padding-inline: 0;
 }
 
 /* ---------- CV ---------- */
@@ -287,6 +347,17 @@ a {
   border-top: 1px solid var(--rule);
   line-height: 1.55;
   white-space: normal;
+  animation: cv-fade-in 0.75s ease-out; /* the whole CV fades in at once (no staged reveal); off for reduced motion */
+}
+
+@keyframes cv-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .cv-head {
@@ -420,23 +491,15 @@ a {
   font-size: 1rem;
 }
 
-/* The always-visible AI notice under the composer. */
-.notice {
-  margin: 0.75rem 0 0;
+/* The closed-by-default AI disclosure and privacy panels in the footer (native <details>: keyboard and screen reader
+   ready). */
+.disclosure {
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.5;
 }
 
-/* The closed-by-default privacy panel under the AI notice (a native <details>: keyboard and screen reader ready). */
-.privacy {
-  margin: 0.5rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-  line-height: 1.5;
-}
-
-.privacy summary {
+.disclosure summary {
   width: fit-content;
   color: var(--accent);
   text-decoration: underline;
@@ -444,8 +507,29 @@ a {
   cursor: pointer;
 }
 
-.privacy p {
-  margin: 0.5rem 0 0;
+/* An open panel pops up over the page just above the footer row (the footer is its positioned parent), so opening
+   one never moves the row. The two panels share a `name`, so opening one closes the other. */
+.disclosure p {
+  position: absolute;
+  z-index: 2;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: calc(100% + 0.5rem);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* "View CV" is not a dropdown, but gets the same small arrow as the two summaries. */
+.footer-item .link-button {
+  font-size: 0.9rem;
+}
+
+.link-button .arrow {
+  margin-right: 0.45rem;
 }
 
 .link-button {

@@ -1,15 +1,16 @@
 /**
- * Always visible under the composer, on the landing page and during a conversation. The first thing a visitor can do
- * is show the CV (answered without the AI), so the notice cannot wait for a first AI answer.
+ * The AI disclosure, in the page footer on the landing page and during a conversation: a closed-by-default native
+ * <details> (keyboard and screen reader ready, no script), the same as the privacy panel. The "AI" badge on each
+ * streamed answer is what tells a visitor an answer came from the model; this panel explains it.
  */
-export default function AiNotice({ onViewCv }: { onViewCv: () => void }) {
+export default function AiNotice() {
   return (
-    <p className="notice">
-      AI assistant. Answers come from Felipe's CV and project notes and can be wrong or incomplete. Check the CV or
-      contact him for anything important.{' '}
-      <button type="button" className="link-button" onClick={onViewCv}>
-        View CV
-      </button>
-    </p>
+    <details className="disclosure ai-notice" name="footer-panel">
+      <summary>AI disclosure</summary>
+      <p>
+        AI assistant. Answers come from Felipe's CV and project notes and can be wrong or incomplete. Check the CV or
+        contact him for anything important.
+      </p>
+    </details>
   );
 }
