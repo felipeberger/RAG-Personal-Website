@@ -306,6 +306,53 @@ describe('HTTP status', () => {
   });
 });
 
+describe('daily limit', () => {
+  const dailyLimitBody = '{"error":"The assistant has reached its daily limit. Try again tomorrow.","code":"daily-limit"}';
+
+  it('tells the visitor to come back tomorrow, with no email line', async () => {
+    mockFetch(new Response(dailyLimitBody, { status: 503 }));
+
+    const failure = run();
+
+    await expect(failure).rejects.toBeInstanceOf(ChatError);
+    await expect(failure).rejects.toMatchObject({
+      status: 503,
+      message: 'The assistant has reached its daily limit. Please try again tomorrow.',
+    });
+    await expect(failure).rejects.not.toMatchObject({ message: expect.stringContaining('@') });
+    await expect(failure).rejects.not.toMatchObject({ message: expect.stringMatching(/unavailable/i) });
+  });
+
+  it('shows our own words, never the server\'s text', async () => {
+    mockFetch(new Response('{"error":"secret internal detail","code":"daily-limit"}', { status: 503 }));
+
+    await expect(run()).rejects.not.toThrow(/secret/);
+  });
+
+  it.each([
+    ['a platform 503 with an HTML body', '<html>Service Unavailable</html>'],
+    ['a 503 with another code', '{"error":"x","code":"something-else"}'],
+    ['a 503 with no code', '{"error":"The assistant has reached its daily limit."}'],
+    ['a 503 whose body is JSON but not an object', '"daily-limit"'],
+    ['a 503 with a null body', 'null'],
+    ['a 503 with an empty body', ''],
+  ])('keeps the generic message, with the email, for %s', async (_name, body) => {
+    mockFetch(new Response(body, { status: 503 }));
+
+    await expect(run()).rejects.toMatchObject({
+      status: 503,
+      message: expect.stringMatching(/unavailable right now/i),
+    });
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining(cv.links.email) });
+  });
+
+  it.each([500, 502, 429])('only a 503 can be the daily limit (not HTTP %i with the same body)', async (status) => {
+    mockFetch(new Response(dailyLimitBody, { status }));
+
+    await expect(run()).rejects.not.toMatchObject({ message: expect.stringMatching(/daily limit/i) });
+  });
+});
+
 describe('network failure and cancellation', () => {
   it('reports an unreachable API as a friendly ChatError without a status', async () => {
     mockFetch(new TypeError('Failed to fetch'));

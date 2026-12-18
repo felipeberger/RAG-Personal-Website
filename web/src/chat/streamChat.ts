@@ -29,6 +29,20 @@ const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 // themselves get this line (not "too many questions" or "message too long").
 const CONTACT = ` If it keeps failing, email ${cv.links.email}.`;
 const CUT_OFF = 'The answer was cut off. Try again.';
+// The API's 503 when the day's question allowance is used up carries {"code":"daily-limit"} (api/Program.cs). Waiting
+// is the only fix, so this message says when to come back and has no "email me" line.
+const DAILY_LIMIT_CODE = 'daily-limit';
+const DAILY_LIMIT = 'The assistant has reached its daily limit. Please try again tomorrow.';
+
+/** True when an error response is the API's "daily limit" answer. Any other body, or none, is not. */
+async function isDailyLimit(res: Response): Promise<boolean> {
+  try {
+    const body: unknown = await res.json();
+    return typeof body === 'object' && body !== null && (body as { code?: unknown }).code === DAILY_LIMIT_CODE;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * POSTs the conversation and reads the Server-Sent Events response.
@@ -58,6 +72,9 @@ export async function streamChat(
   }
   if (res.status === 400 || res.status === 413) {
     throw new ChatError('That message was too long or the conversation got too big. Start a new chat.', res.status);
+  }
+  if (res.status === 503 && (await isDailyLimit(res))) {
+    throw new ChatError(DAILY_LIMIT, 503);
   }
   if (!res.ok || !res.body) {
     throw new ChatError(`The assistant is unavailable right now. Try again shortly.${CONTACT}`, res.status);
