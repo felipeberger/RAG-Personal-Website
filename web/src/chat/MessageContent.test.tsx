@@ -156,6 +156,49 @@ describe('URLs', () => {
   });
 });
 
+describe('GitHub and LinkedIn written without a scheme', () => {
+  it('links the profiles in a real answer, keeping the comma and full stop out of the links', () => {
+    const html = render(
+      'His code is available on GitHub at github.com/felipeberger, and his professional profile is on LinkedIn at linkedin.com/in/felipe-berger.',
+    );
+
+    expect(links(html)).toEqual([
+      { href: 'https://github.com/felipeberger', text: 'github.com/felipeberger' },
+      { href: 'https://linkedin.com/in/felipe-berger', text: 'linkedin.com/in/felipe-berger' },
+    ]);
+    expect(html).toContain('</a>, and his');
+    expect(html).toContain('</a>.');
+  });
+
+  it('links a host with no path', () => {
+    expect(links(render('See github.com for more'))).toEqual([{ href: 'https://github.com', text: 'github.com' }]);
+  });
+
+  it('links it inside markdown characters', () => {
+    expect(links(render('**github.com/felipeberger**'))).toEqual([
+      { href: 'https://github.com/felipeberger', text: 'github.com/felipeberger' },
+    ]);
+  });
+
+  it('does not link it twice when a scheme or www. is written', () => {
+    expect(links(render('https://github.com/a and www.linkedin.com/in/b'))).toEqual([
+      { href: 'https://github.com/a', text: 'https://github.com/a' },
+      { href: 'https://www.linkedin.com/in/b', text: 'www.linkedin.com/in/b' },
+    ]);
+  });
+
+  it.each(['notgithub.com/x', 'gist.github.com/x', 'github.community', 'github.company/x', 'Node.js and e.g. this', 'example.com/page'])(
+    'does not link "%s"',
+    (text) => {
+      expect(links(render(text))).toEqual([]);
+    },
+  );
+
+  it('still links an email address at one of these hosts as an email', () => {
+    expect(links(render('me@github.com'))).toEqual([{ href: 'mailto:me@github.com', text: 'me@github.com' }]);
+  });
+});
+
 describe('several links in one message', () => {
   it('links every email and URL, in order, keeping the text between them', () => {
     const html = render('Mail a@b.com or c@d.org, see https://one.example and www.two.example, thanks');

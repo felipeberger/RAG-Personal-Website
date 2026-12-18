@@ -3,7 +3,12 @@ import React from 'react';
 const EMAIL = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/;
 // Not "\b": "_" is a word character, so "\b" would miss a URL written as "__https://x.com__".
 const URL_START = /(?<![A-Za-z0-9])(?:https?:\/\/|www\.)/;
-const URL = new RegExp(`${URL_START.source}[^\\s<>"']+`);
+// The assistant often writes the owner's profiles without a scheme ("github.com/felipeberger"). Only these two hosts
+// are linked that way: linking every "word.word" would turn "Node.js" and "e.g." into links. Not after a letter,
+// digit, "." or "-" (so "notgithub.com" and "gist.github.com" are left alone), and not before more of a host name
+// ("github.community").
+const BARE_HOST = /(?<![A-Za-z0-9.-])(?:github|linkedin)\.com(?![A-Za-z0-9-])(?:\/[^\s<>"']*)?/;
+const URL = new RegExp(`${URL_START.source}[^\\s<>"']+|${BARE_HOST.source}`);
 
 // One regex with two capture groups. String.split puts the captures in the result, so it comes back as
 // [text, email, url, text, email, url, ..., text] and the position of a piece says what it is. (Re-testing

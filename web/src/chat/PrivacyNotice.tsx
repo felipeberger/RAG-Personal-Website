@@ -1,7 +1,7 @@
 import { cv } from '../cv/cv';
 
 /**
- * A short, closed-by-default panel under the AI notice: what happens to a question. Every statement must stay true of
+ * A short, closed-by-default panel under the AI disclosure, in the page footer: what happens to a question. Every statement must stay true of
  * the code (see AGENTS.md, "Chat behavior" and "Deployment"): the page sets no cookies and loads nothing from other
  * hosts (fonts.test.ts), and the rate limiter keeps the visitor's address in memory only. The panel deliberately says
  * nothing about server logs (the owner's choice; see AGENTS.md). A native <details> element: it works without any
@@ -9,7 +9,7 @@ import { cv } from '../cv/cv';
  */
 export default function PrivacyNotice() {
   return (
-    <details className="privacy">
+    <details className="disclosure privacy" name="footer-panel">
       <summary>Privacy</summary>
       <p>
         Your questions are sent to the assistant, which uses Azure OpenAI (run by Microsoft) to write each answer;

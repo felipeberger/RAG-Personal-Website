@@ -68,9 +68,9 @@ describe('the composer', () => {
   });
 });
 
-describe('the AI notice and badge', () => {
+describe('the footer disclosures and the AI badge', () => {
   it('keep readable text colours', () => {
-    expect(rule('.notice')).toMatch(/color:\s*var\(--muted\)/);
+    expect(rule('.disclosure')).toMatch(/color:\s*var\(--muted\)/);
     expect(rule('.ai-badge')).toMatch(/color:\s*var\(--muted\)/);
   });
 });

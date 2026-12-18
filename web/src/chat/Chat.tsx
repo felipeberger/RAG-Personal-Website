@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { cv } from '../cv/cv';
 import CvView from '../cv/CvView';
 import { downloadCvPdf } from '../cv/downloadCv';
 import AiNotice from './AiNotice';
@@ -9,25 +10,24 @@ import { toApiTurns, type UiMessage } from './history';
 import MessageContent from './MessageContent';
 import { ChatError, streamChat } from './streamChat';
 
-const DEFAULT_PROMPT = "Show me Felipe's CV";
+const SHOW_CV_PROMPT = 'Show me his CV'; // what the footer's "View CV" link asks (answered locally, see cvRequests.ts)
 const MAX_INPUT = 600; // matches the API's limit for visitor messages
 const FOLLOW_THRESHOLD = 120; // px from the bottom that still counts as "at the bottom"
 
 const SUGGESTIONS = [
+  'Show me his CV',
   'What is his experience with Ruby on Rails?',
   'What is his experience with Rust?',
   'What are his main software skills?',
   'What is his consulting experience?',
-  'Which roles is he looking for?',
-  'Is he available to start now?',
-  'Download CV',
+  'Is he available to start now?'
 ];
 
 const CV_DEBOUNCE_MS = 600; // brief pause before showing CV so it feels natural
 
 export default function Chat() {
   const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [input, setInput] = useState(DEFAULT_PROMPT);
+  const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -48,12 +48,24 @@ export default function Chat() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Scroll to bottom for new messages (unless user scrolled up)
-  useEffect(() => {
+  // Scroll to bottom for new messages (unless user scrolled up). A layout effect, so the scroll happens before the
+  // browser paints: with a normal effect each streamed chunk was painted once at the old scroll position (the text
+  // grown, the docked composer not yet moved) and then corrected, which showed as a jitter between the two.
+  useLayoutEffect(() => {
     if (followRef.current && started) {
       window.scrollTo({ top: document.documentElement.scrollHeight });
     }
   }, [messages, started]);
+
+  // The composer is a different element on the landing page and in a conversation (it moves into the dock), so the
+  // browser drops its keyboard focus when the first question is sent or "New chat" is used: put it back.
+  const wasStartedRef = useRef(false);
+  useEffect(() => {
+    if (wasStartedRef.current !== started) {
+      wasStartedRef.current = started;
+      inputRef.current?.focus();
+    }
+  }, [started]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -161,7 +173,7 @@ export default function Chat() {
     setMessages([]);
     setError(null);
     setBusy(false);
-    setInput(DEFAULT_PROMPT);
+    setInput('');
     followRef.current = true;
     window.scrollTo({ top: 0 });
     // The "New chat" button disappears with the conversation: move focus to the question box instead of the page.
@@ -180,11 +192,97 @@ export default function Chat() {
     }
   }
 
+  const composer = (
+    <form className="composer" onSubmit={onSubmit}>
+      <label htmlFor="question" className="sr-only">
+        Your question
+      </label>
+      <textarea
+        id="question"
+        ref={inputRef}
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={onKeyDown}
+        maxLength={MAX_INPUT}
+        autoComplete="off" // never let the browser restore or fill in text after a reload: the box starts empty
+        rows={2}
+        placeholder="Ask me something"
+      />
+      <div className="composer-actions">
+        {busy ? (
+          <button type="button" className="icon" aria-label="Stop" onClick={() => abortRef.current?.abort()}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+            </svg>
+          </button>
+        ) : (
+          <button type="submit" className="icon" aria-label="Send" disabled={!input.trim()}>
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </form>
+  );
+
+  // The AI disclosure, the privacy panel and the CV link: on the page at all times.
+  const footer = (
+    <footer className="site-footer">
+      <div className="footer-row">
+        <div className="footer-item">
+          <AiNotice />
+        </div>
+        <div className="footer-item">
+          <PrivacyNotice />
+        </div>
+        <div className="footer-item">
+          <button type="button" className="link-button" onClick={() => void send(SHOW_CV_PROMPT)}>
+            <svg className="arrow" viewBox="0 0 10 10" width="10" height="10" fill="currentColor" aria-hidden="true">
+              <path d="M2 1l6 4-6 4z" />
+            </svg>
+            View CV
+          </button>
+        </div>
+        <div className="footer-item">
+          <a className="link-button" href={`mailto:${cv.links.email}`}>
+            <svg className="arrow" viewBox="0 0 10 10" width="10" height="10" fill="currentColor" aria-hidden="true">
+              <path d="M2 1l6 4-6 4z" />
+            </svg>
+            Contact
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+
   return (
+    <div className="app">
     <main className={`page ${started ? 'started' : 'landing'}`}>
       {started ? (
         <header className="topbar">
-          <span>Felipe Berger</span>
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => {
+              // A plain click starts a new chat; ctrl/cmd/shift-click and middle-click still open the page normally.
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              newChat();
+            }}
+          >
+            Felipe Berger
+          </a>
           <button type="button" onClick={newChat}>
             New chat
           </button>
@@ -211,53 +309,7 @@ export default function Chat() {
         </div>
       )}
 
-      <form className="composer" onSubmit={onSubmit}>
-        <label htmlFor="question" className="sr-only">
-          Your question
-        </label>
-        <textarea
-          id="question"
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          onFocus={(e) => {
-            // The prefilled question is replaced by typing, not edited.
-            if (e.target.value === DEFAULT_PROMPT) e.target.select();
-          }}
-          maxLength={MAX_INPUT}
-          rows={started ? 2 : 3}
-          placeholder={started ? 'Ask a follow-up' : 'Ask about his experience, projects or availability'}
-        />
-        <div className="composer-actions">
-          {busy ? (
-            <button type="button" className="icon" aria-label="Stop" onClick={() => abortRef.current?.abort()}>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="2" />
-              </svg>
-            </button>
-          ) : (
-            <button type="submit" className="icon" aria-label="Send" disabled={!input.trim()}>
-              <svg
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 19V5M5 12l7-7 7 7" />
-              </svg>
-            </button>
-          )}
-        </div>
-      </form>
-
-      <AiNotice onViewCv={() => void send(DEFAULT_PROMPT)} />
-      <PrivacyNotice />
+      {!started && composer}
 
       {!started && (
         <ul className="suggestions">
@@ -278,5 +330,18 @@ export default function Chat() {
         </ul>
       )}
     </main>
+
+    {started ? (
+      /* During a conversation the composer and the footer are one block docked to the bottom of the window. It is
+         the last thing on the page, so it sits in the same place whether it is stuck or at the end of the page:
+         no switching between the two while an answer streams in (that was the jitter). */
+      <div className="dock">
+        {composer}
+        {footer}
+      </div>
+    ) : (
+      footer
+    )}
+    </div>
   );
 }
