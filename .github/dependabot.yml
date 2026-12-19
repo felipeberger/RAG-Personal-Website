@@ -24,6 +24,15 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # vitest 5 needs Node 22.12+, but web/ supports and CI tests Node 20.19+ (see engines and .nvmrc). Revisit
+      # when Node 20 support is dropped.
+      - dependency-name: vitest
+        update-types: [version-update:semver-major]
+      # vite 8 replaces Rollup with Rolldown and needs a matching @vitejs/plugin-react; the build also generates the
+      # CSP config and splits the PDF engine into its own chunk. Upgrade deliberately, not through a bot PR.
+      - dependency-name: vite
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /

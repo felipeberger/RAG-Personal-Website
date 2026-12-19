@@ -113,7 +113,8 @@ export default function Chat() {
       // Show "thinking" briefly, then show formatted CV
       const asked: UiMessage = { role: 'user', content: question, local: true };
       setMessages((prev) => [...prev, asked, { role: 'assistant', content: '', local: true }]);
-      cvDebounceRef.current = setTimeout(() => {
+      // window.setTimeout is typed as number; the bare one becomes NodeJS.Timeout when @types/node is installed.
+      cvDebounceRef.current = window.setTimeout(() => {
         // Prevent auto-scroll to bottom when CV appears - keep view at top
         followRef.current = false;
         setMessages((prev) => [
