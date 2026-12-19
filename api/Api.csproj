@@ -11,8 +11,8 @@
     <!-- Same Azure/AI packages as tools/ingest so both sides talk to the same SDK surface. -->
     <PackageReference Include="Azure.AI.OpenAI" Version="2.1.0" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.0" />
-    <PackageReference Include="System.Numerics.Tensors" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
+    <PackageReference Include="System.Numerics.Tensors" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
