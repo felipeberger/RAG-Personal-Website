@@ -1,0 +1,101 @@
+[
+  {
+    "id": "soft-skills-overview",
+    "source": "soft-skills",
+    "type": "summary",
+    "title": "Felipe's soft skills: an overview",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "overview", "communication", "leadership", "collaboration", "customer-research", "problem-solving", "adaptability"],
+    "related": ["soft-skills-communication", "soft-skills-leadership", "soft-skills-stakeholder-collaboration", "soft-skills-user-empathy", "soft-skills-problem-solving", "soft-skills-ownership", "soft-skills-reflection-learning", "soft-skills-adaptability"],
+    "text": "Alongside his engineering skills, Felipe Berger brings soft skills built over eight years in customer research and consulting. He communicates clearly in writing and in presentations, has led and mentored small teams, and is used to working with clients, end-users, designers, product managers and customer service staff. He can run user research and turn what users need into engineering requirements. He makes structured decisions under uncertainty, takes initiative to fix problems nobody owns, reflects candidly on his own work, and has adapted to new countries, industries and careers."
+  },
+  {
+    "id": "soft-skills-communication",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Communication: writing, presenting and pitching",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "communication", "writing", "report-writing", "presentations", "pitching", "documentation", "bilingual"],
+    "related": ["consulting-cv-skills-modelling-reporting", "consulting-cv-business-development", "consulting-cv-qpharma", "consulting-cv-languages", "story-swagger-docs"],
+    "text": "Felipe's communication skills come from years of explaining complex work to clients. As a consultant he wrote reports and consulting decks, presented findings to clients, and wrote winning proposals and pitched projects to clients in Cambodia, Lao PDR and Myanmar. Earlier, in regulatory roles in the USA, he drafted legal memos on compliance issues for pharmaceutical companies. In engineering he values clear documentation, for example restructuring CardCastle's Swagger API documentation so it was far easier to maintain. He is bilingual in English and Spanish."
+  },
+  {
+    "id": "soft-skills-leadership",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Leadership and mentoring: leading small teams and building their skills",
+    "org": "Emerging Markets Consulting; Blackbox Research",
+    "period": "April 2016 - February 2020",
+    "tags": ["soft-skills", "leadership", "team-management", "mentoring", "capacity-building", "project-management", "people-management"],
+    "related": ["consulting-cv-team-leadership", "consulting-cv-blackbox-research", "consulting-cv-senior-consultant", "what-can-he-do"],
+    "text": "Felipe has led small teams in two roles. As a Senior Consultant at Emerging Markets Consulting he led a team of four, managing local team members and building their skills in primary research, report writing, Excel modelling and presentations. As a Senior Research Manager at Blackbox Research in Singapore he managed a team of four, with three analysts and one research manager reporting to him. Over his consulting career he led more than 35 projects, handling the methodology, team and resource management, and client delivery."
+  },
+  {
+    "id": "soft-skills-stakeholder-collaboration",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Collaboration: working across teams and with stakeholders",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "collaboration", "stakeholder-management", "cross-functional", "workshops", "facilitation", "teamwork", "customer-service"],
+    "related": ["story-bug-triage-meeting", "consulting-cv-blackbox-research", "story-inventory-system", "story-exporter-refactor", "projects-consulting-overview"],
+    "text": "Felipe works well across team boundaries. At Blackbox Research he coordinated and facilitated design-thinking workshops with end-users, designers and product managers. As a consultant he interviewed and consulted stakeholders for government, business and NGO clients such as the World Bank and SNV. At CardCastle he worked with customer service to design the inventory system, collaborated with a senior engineer to redesign the export system, and was part of a short bug meeting between engineers and customer service reps that made the two teams work together rather than customer service acting only as a channel."
+  },
+  {
+    "id": "soft-skills-user-empathy",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "User focus: understanding users and turning their needs into requirements",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "user-research", "customer-research", "empathy", "product-thinking", "interviews", "focus-groups", "requirements", "product-engineer"],
+    "related": ["career-customer-research", "background-research-to-engineering", "story-inventory-system", "cardcastle-inventory", "consulting-cv-freelance-consulting", "personal-role-preferences"],
+    "text": "Felipe's user focus comes from his customer research career, where he led in-depth interviews, focus groups and co-creation workshops with business owners and service users, and ran usability testing and journey mapping for government services. He brings this into engineering: on CardCastle's inventory system he helped draft the focus group discussion guide, analysed the results to finalise the architecture, and combined research insights with engineering requirements. He also thinks critically about product fit, concluding afterwards that the inventory project needed more time on product/market fit. This is a key reason he suits Product Engineer roles."
+  },
+  {
+    "id": "soft-skills-problem-solving",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Problem solving and decision making under uncertainty",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "problem-solving", "decision-making", "prioritisation", "judgement", "uncertainty", "customer-impact"],
+    "related": ["approach-incomplete-information", "approach-bug-triage", "story-sql-performance", "story-pricing-bugs"],
+    "text": "Felipe approaches problems in a structured way. When deciding with incomplete information he separates what is known from what isn't, looks for proxy or comparable data to fill gaps, lists the options and weighs the risk of each, and favours the option most likely to solve the problem, even partially. He keeps customers at the centre of his priorities: when triaging bugs he weighs impact on customers, reputation and the bottom line, and he prioritises issues affecting customer experience and platform usability. He investigates before fixing, reproducing problems first, as he did with CardCastle's slow queries and pricing bugs."
+  },
+  {
+    "id": "soft-skills-ownership",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Initiative and ownership: fixing problems nobody else owned",
+    "org": "CardCastle",
+    "period": "June 2022 - May 2026",
+    "tags": ["soft-skills", "initiative", "ownership", "proactive", "process-improvement", "reliability", "production-support"],
+    "related": ["story-upstream-tests", "story-swagger-docs", "cardcastle-support", "story-pricing-bugs"],
+    "text": "Felipe takes initiative on problems that slow a team down. At CardCastle the upstream pricing integrations had no tests, so he took it on himself to build mock payloads that gave a core business process test coverage for the first time. He split the company's unwieldy Swagger documentation into reusable parts, and says his only regret is not doing it sooner. When customer service escalated production issues he acted as technical support, investigating logs, reproducing the error and shipping a tested fix, and after tracing inconsistent pricing bugs he added cross-cutting tests so they would not return."
+  },
+  {
+    "id": "soft-skills-reflection-learning",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Self-reflection and continuous learning",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "growth-mindset", "self-reflection", "learning", "honesty", "feedback", "trade-offs", "knowledge-sharing"],
+    "related": ["story-exporter-refactor-reflection", "story-rust-migration-reflection", "story-sql-performance-reflection", "story-rust-migration", "learning-dotnet-azure", "software-career-progression"],
+    "text": "Felipe reflects honestly on his own work. He openly names the trade-offs of past decisions, for example that his export system's object-oriented design added coupling a functional design would have avoided, and he is clear about credit, noting the Rust migration was not a project he owned end to end. He also values knowledge sharing: he would have pushed for a more thorough, documented hand-off of the Rust microservice. He learns quickly and by doing: he retrained as a software engineer through a bootcamp, learned Rust on the job, and is learning .NET and Azure by building this website."
+  },
+  {
+    "id": "soft-skills-adaptability",
+    "source": "soft-skills",
+    "type": "skill",
+    "title": "Adaptability: different countries, cultures, industries and careers",
+    "org": null,
+    "period": null,
+    "tags": ["soft-skills", "adaptability", "cross-cultural", "international", "remote-work", "career-change", "southeast-asia", "bilingual"],
+    "related": ["consulting-cv-regional-fieldwork", "consulting-cv-career-progression", "consulting-cv-sector-expertise", "consulting-cv-freelance-consulting", "background-research-to-engineering", "consulting-cv-languages"],
+    "text": "Felipe adapts well to new environments. He has lived and worked in the USA, Cambodia, Laos, Singapore and Australia, and did fieldwork in Cambodia, Myanmar, Thailand, Laos and the Philippines. He has worked across industries including pharmaceuticals, renewable energy, telecommunications, insurance and agriculture, and for clients ranging from private companies to the World Bank and NGOs. He has also changed careers twice, from regulatory and legal work to consulting and then to software engineering, and worked remotely as a freelancer. He speaks English and Spanish fluently."
+  }
+]
