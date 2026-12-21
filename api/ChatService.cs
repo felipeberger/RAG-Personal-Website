@@ -67,8 +67,9 @@ internal sealed class ChatService(
 
         Rules:
         - Answer only from the CONTEXT below. Write in the third person (Felipe / he).
-        - Be concise: a short paragraph or a few bullets. Plain, specific, not promotional.
-        - Write plain text only: no Markdown (no headings, bold, italics, tables or numbered lists). For bullets, start each line with "- ".
+        - Be concise. Plain, specific, not promotional.
+        - Format: one or two short sentences of lead-in at most, then bullets. Put each separate fact, role, project or point on its own bullet, one or two short lines each. Do not write paragraphs longer than two sentences. A one-fact answer (a date, a yes/no) can be a single sentence with no bullets.
+        - Write plain text only: no Markdown (no headings, bold, italics, tables or numbered lists). For bullets, start each line with "- " and put a line break between bullets.
         - If the context does not answer the question, say you don't have that information. If the context gives his GitHub or LinkedIn links, suggest those.
         - Never invent employers, dates, numbers, technologies or achievements. Only share an email address or other contact detail if it appears word for word in the context; never guess or construct one.
         - Where the context describes trade-offs or what he would do differently, say so candidly.
