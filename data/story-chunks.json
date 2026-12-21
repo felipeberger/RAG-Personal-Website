@@ -128,19 +128,8 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["rust", "microservice", "background-jobs", "performance", "migration", "learning", "third-party-data"],
-    "related": ["cardcastle-rust-migration", "story-rust-migration-reflection"],
+    "related": ["cardcastle-rust-migration"],
     "text": "At CardCastle, Felipe worked on migrating a daily background job to a Rust microservice. The job pulled large amounts of data from a third-party source to populate price records and took about 12 hours to run. He learned Rust and its ecosystem while recreating the functionality: pulling and parsing the third-party data, matching it against existing records, and returning data the backend could easily ingest to batch-create price records. The key insight was that Rails was slow at heavy computation while Rust could parse the data far faster and diff the current and new data, so the backend only had to insert what the service returned. Execution time dropped by 66%. This was not an end-to-end project owned by him alone."
-  },
-  {
-    "id": "story-rust-migration-reflection",
-    "source": "software-projects",
-    "type": "reflection",
-    "title": "Reflection: Rust microservice migration (trade-offs, what he'd change)",
-    "org": "CardCastle",
-    "period": "June 2022 - May 2026",
-    "tags": ["rust", "microservice", "trade-offs", "documentation", "handoff", "coupling", "debugging"],
-    "related": ["story-rust-migration"],
-    "text": "The trade-offs of the Rust microservice were that it was tightly coupled to the backend, since it only moved the logic somewhere else, and that Rust was harder to debug than Ruby. Looking back, Felipe would spend more time with his senior engineer documenting the microservice, which had many dependencies and architectural decisions that were hard to parse at first. A more intensive hand-off, rather than a lower-touch one that needed extra help from the senior engineer later, would have let him work more effectively."
   },
   {
     "id": "approach-bug-triage",

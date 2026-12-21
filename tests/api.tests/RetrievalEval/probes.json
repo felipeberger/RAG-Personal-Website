@@ -33,7 +33,6 @@
 
   { "kind": "followup", "previous": "Does Felipe have professional Rust experience?", "question": "and for how long?", "expect": ["cardcastle-rust-migration"] },
   { "kind": "followup", "previous": "Tell me about his time at CardCastle", "question": "what about the payments?", "expect": ["cardcastle-payments-webhooks"] },
-  { "kind": "followup", "previous": "Tell me about the Rust migration", "question": "what would he change?", "expect": ["story-rust-migration-reflection"] },
   { "kind": "followup", "previous": "What did he do in Singapore?", "question": "and the team?", "expect": ["consulting-cv-blackbox-research"] },
   { "kind": "followup", "previous": "What did he do at CardCastle?", "question": "and before that?", "expect": ["software-career-progression"] },
   { "kind": "followup", "previous": "How does he approach testing?", "question": "any examples?", "expect": ["cardcastle-legacy-testing"] },

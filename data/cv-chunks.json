@@ -62,7 +62,7 @@
     "org": "CardCastle",
     "period": "June 2022 - May 2026",
     "tags": ["rust", "microservice", "background-jobs", "migration", "performance"],
-    "related": ["story-rust-migration", "story-rust-migration-reflection"],
+    "related": ["story-rust-migration"],
     "text": "At CardCastle, Felipe assisted in migrating a daily background job that processed large third-party data files to a Rust microservice. The migration reduced execution time by 66%. This is his main professional experience with Rust."
   },
   {
