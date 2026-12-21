@@ -175,7 +175,7 @@ a {
 .hero p {
   margin: 0.75rem 0 0; /* the full column width, so the tagline stays on one line on a wide window */
   text-wrap: balance; /* on a narrow window it wraps into even lines instead of leaving one word alone */
-  color: var(--muted);
+  color: var(--ink);
   font-size: var(--text-size);
 }
 
@@ -191,6 +191,7 @@ a {
 
 .suggestions button {
   padding: 0.45rem 0.9rem;
+  color: var(--ink);
 }
 
 /* ---------- Conversation ---------- */
