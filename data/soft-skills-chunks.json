@@ -84,7 +84,7 @@
     "org": null,
     "period": null,
     "tags": ["soft-skills", "growth-mindset", "self-reflection", "learning", "honesty", "feedback", "trade-offs", "knowledge-sharing"],
-    "related": ["story-exporter-refactor-reflection", "story-rust-migration-reflection", "story-sql-performance-reflection", "story-rust-migration", "learning-dotnet-azure", "software-career-progression"],
+    "related": ["story-exporter-refactor-reflection", "story-sql-performance-reflection", "story-rust-migration", "learning-dotnet-azure", "software-career-progression"],
     "text": "Felipe reflects honestly on his own work. He openly names the trade-offs of past decisions, for example that his export system's object-oriented design added coupling a functional design would have avoided, and he is clear about credit, noting the Rust migration was not a project he owned end to end. He also values knowledge sharing: he would have pushed for a more thorough, documented hand-off of the Rust microservice. He learns quickly and by doing: he retrained as a software engineer through a bootcamp, learned Rust on the job, and is learning .NET and Azure by building this website."
   },
   {

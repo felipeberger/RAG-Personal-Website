@@ -9,7 +9,7 @@
   { "question": "How did Felipe fix slow database queries?", "expect": ["story-sql-performance"] },
   { "question": "What would Felipe do differently in his SQL performance work?", "expect": ["story-sql-performance-reflection"] },
   { "question": "Does Felipe have professional Rust experience?", "expect": ["cardcastle-rust-migration"] },
-  { "question": "Tell me about the Rust microservice migration and its trade-offs.", "expect": ["story-rust-migration", "story-rust-migration-reflection"] },
+  { "question": "Tell me about the Rust microservice migration and its trade-offs.", "expect": ["story-rust-migration"] },
   { "question": "How does Felipe approach testing legacy code?", "expect": ["cardcastle-legacy-testing"] },
   { "question": "How does Felipe triage bugs?", "expect": ["approach-bug-triage"] },
   { "question": "Has Felipe caused or debugged a production incident?", "expect": ["story-incident-job-oom"] },
